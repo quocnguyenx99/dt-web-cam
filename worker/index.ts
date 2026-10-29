@@ -1,0 +1,51 @@
+import { Hono } from "hono";
+import { getCookie } from "hono/cookie";
+import { createDb } from "./lib/db";
+import { BusinessError } from "./lib/order-logic";
+import { COOKIE_NAME, verifySessionToken } from "./lib/session";
+import { authRoutes } from "./routes/auth";
+import { customerRoutes } from "./routes/customers";
+import { orderRoutes } from "./routes/orders";
+import { productRoutes } from "./routes/products";
+import { publicRoutes } from "./routes/public";
+import { settingsRoutes, statsRoutes } from "./routes/stats";
+import { imageRoutes, uploadRoutes } from "./routes/uploads";
+import type { AppEnv } from "./types";
+
+const app = new Hono<AppEnv>();
+
+app.use("*", async (c, next) => {
+  c.set("db", createDb(c.env.DB));
+  const actor = c.req.header("x-actor");
+  c.set("actor", actor ? decodeURIComponent(actor).trim().slice(0, 40) || null : null);
+  await next();
+});
+
+app.route("/img", imageRoutes);
+app.route("/api/auth", authRoutes);
+app.route("/api/public", publicRoutes);
+
+// Mọi API còn lại cần đăng nhập
+app.use("/api/*", async (c, next) => {
+  if (!(await verifySessionToken(c.env, getCookie(c, COOKIE_NAME)))) {
+    return c.json({ error: "Phiên đăng nhập đã hết, vui lòng đăng nhập lại" }, 401);
+  }
+  await next();
+});
+
+app.route("/api/products", productRoutes);
+app.route("/api/uploads", uploadRoutes);
+app.route("/api/customers", customerRoutes);
+app.route("/api/orders", orderRoutes);
+app.route("/api/stats", statsRoutes);
+app.route("/api/settings", settingsRoutes);
+
+app.notFound((c) => c.json({ error: "Không tìm thấy" }, 404));
+
+app.onError((err, c) => {
+  if (err instanceof BusinessError) return c.json({ error: err.message }, err.status);
+  console.error(err);
+  return c.json({ error: "Có lỗi xảy ra, vui lòng thử lại" }, 500);
+});
+
+export default app;
