@@ -103,6 +103,7 @@ export interface OrderState {
   paymentMethod: PaymentMethod | null;
   paidAmount: number;
   total: number;
+  confirmedAt: number | null;
   readyAt: number | null;
   deliveredAt: number | null;
   paidAt: number | null;
@@ -136,7 +137,9 @@ export function applyStateChange(
 
   if (input.status && input.status !== order.status) {
     patch.status = input.status;
-    if (input.status === "preparing") {
+    // Rời "Chờ xác nhận" lần đầu = shop xác nhận đơn; quay lại "Chờ xác nhận" (hoàn tác) thì bỏ mốc này
+    patch.confirmedAt = input.status === "pending" ? null : (order.confirmedAt ?? now);
+    if (input.status === "pending" || input.status === "preparing") {
       patch.readyAt = null;
       patch.deliveredAt = null;
     } else if (input.status === "ready") {
@@ -194,10 +197,11 @@ export function evaluateItemUpdate(
   addedQuantity: number,
   feeMode: FeeMode,
   feeRate: number,
+  shippingFee: number | null = null,
 ): ItemUpdateOutcome {
-  if (order.cancelledAt !== null) throw new BusinessError("Đơn đã huỷ, không sửa được món");
+  if (order.cancelledAt !== null) throw new BusinessError("Đơn đã huỷ, không sửa được");
   if (order.status === "delivered") throw new BusinessError("Đơn đã giao, hãy tạo đơn mới cho khách");
-  const totals = calcTotals(items, feeMode, feeRate);
+  const totals = calcTotals(items, feeMode, feeRate, shippingFee);
   const revertedToPreparing = order.status === "ready" && addedQuantity > 0;
   const revertedToUnpaid = order.paymentStatus === "paid" && totals.total > order.paidAmount;
   return {
@@ -223,9 +227,26 @@ export function describeItemChanges(before: ItemRow[], after: ItemRow[]): string
   return parts.length ? parts.join("; ") : null;
 }
 
-const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const KEY_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
-export function generateOrderCode(length = 5): string {
+/** Mã ẩn trong link bill (~50 bit), không dò được như số đơn. */
+export function generateAccessKey(length = 10): string {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
-  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  return Array.from(bytes, (b) => KEY_ALPHABET[b % KEY_ALPHABET.length]).join("");
+}
+
+/** Che SĐT: 0901234582 → 09******82 */
+export function maskPhone(phone: string | null): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 5) return "*".repeat(digits.length);
+  return `${digits.slice(0, 2)}${"*".repeat(digits.length - 4)}${digits.slice(-2)}`;
+}
+
+/** Che địa chỉ: chỉ giữ phần sau dấu phẩy cuối cùng (quận/thành phố). */
+export function maskAddress(address: string | null): string | null {
+  if (!address) return null;
+  const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 1) return "***";
+  return `***, ${parts.slice(-2).join(", ")}`;
 }

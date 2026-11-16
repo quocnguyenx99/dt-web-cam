@@ -4,11 +4,13 @@ import { createDb } from "./lib/db";
 import { BusinessError } from "./lib/order-logic";
 import { COOKIE_NAME, verifySessionToken } from "./lib/session";
 import { authRoutes } from "./routes/auth";
+import { campaignRoutes } from "./routes/campaigns";
 import { customerRoutes } from "./routes/customers";
 import { orderRoutes } from "./routes/orders";
 import { productRoutes } from "./routes/products";
 import { publicRoutes } from "./routes/public";
 import { settingsRoutes, statsRoutes } from "./routes/stats";
+import { stockRoutes } from "./routes/stock";
 import { imageRoutes, uploadRoutes } from "./routes/uploads";
 import type { AppEnv } from "./types";
 
@@ -33,7 +35,9 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
+app.route("/api/campaigns", campaignRoutes);
 app.route("/api/products", productRoutes);
+app.route("/api/stock", stockRoutes);
 app.route("/api/uploads", uploadRoutes);
 app.route("/api/customers", customerRoutes);
 app.route("/api/orders", orderRoutes);

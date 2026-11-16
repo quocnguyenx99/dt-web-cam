@@ -91,10 +91,10 @@ export function MergePrompt({
         <div key={o.id} className="flex flex-col gap-2 rounded-lg border bg-card p-3">
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="font-medium">
-              #{o.code} · {STATUS_SHORT[o.status]}
+              #{o.code}, {STATUS_SHORT[o.status].toLowerCase()}
             </span>
             <span>
-              {o.itemCount} món · <b>{formatVnd(o.total)}</b>
+              {o.itemCount} món, <b>{formatVnd(o.total)}</b>
             </span>
           </div>
           {o.paymentStatus === "paid" && (
@@ -102,7 +102,7 @@ export function MergePrompt({
               Đơn này đã thu {formatVnd(o.paidAmount)}. Thêm món sẽ chuyển về "Chưa thu" và phải thu thêm phần chênh lệch.
             </p>
           )}
-          {o.status === "ready" && <p className="text-xs text-muted-foreground">Đơn đã soạn xong – thêm món sẽ chuyển về "Đang soạn".</p>}
+          {o.status === "ready" && <p className="text-xs text-muted-foreground">Đơn đã đủ hàng, thêm món sẽ chuyển về "Đã tiếp nhận".</p>}
           <Button type="button" size="sm" variant={o.paymentStatus === "paid" ? "outline" : "default"} onClick={() => onMerge(o.id)}>
             Thêm món vào đơn #{o.code}
           </Button>

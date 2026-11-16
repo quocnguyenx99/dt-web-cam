@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FEE_MODES, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES, PLATFORMS } from "./constants";
+import { FEE_MODES, FULFILLMENTS, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES, PLATFORMS, STOCK_LOCATIONS } from "./constants";
 
 const money = z.coerce.number().int("Phải là số nguyên").min(0, "Không được âm").max(1_000_000_000);
 const optionalText = (max: number) =>
@@ -19,7 +19,28 @@ export const lookupSchema = z.object({
   name: z.string().trim().min(1, "Nhập tên social của bạn").max(100),
 });
 
+/** Tra 1 đơn: số đơn + social name phải khớp nhau. */
+export const trackSchema = z.object({
+  code: z.coerce.number().int().positive("Nhập số đơn"),
+  name: z.string().trim().min(1, "Nhập tên social bạn dùng khi đặt").max(100),
+});
+
+export const campaignInputSchema = z.object({
+  name: z.string().trim().min(1, "Nhập tên đợt").max(80),
+  isOpen: z.boolean().default(true),
+  pickupNote: optionalText(500),
+  pickupTimeNote: optionalText(200),
+  pickupImageKey: optionalText(200),
+  pickupLat: z.number().min(-90).max(90).nullable().optional().transform((v) => v ?? null),
+  pickupLng: z.number().min(-180).max(180).nullable().optional().transform((v) => v ?? null),
+  pickupMapsUrl: optionalText(500),
+  /** Chỉ dùng khi tạo đợt: sao chép danh sách món từ đợt này */
+  copyFromCampaignId: z.number().int().positive().nullable().optional(),
+});
+export type CampaignInput = z.input<typeof campaignInputSchema>;
+
 export const productInputSchema = z.object({
+  campaignId: z.number().int().positive(),
   name: z.string().trim().min(1, "Nhập tên sản phẩm").max(120),
   price: money,
   collection: optionalText(80),
@@ -49,18 +70,66 @@ export const feeSchema = z.object({
   feeRate: money,
 });
 
-export const createOrderSchema = feeSchema.extend({
-  customerId: z.number().int().positive(),
-  items: z.array(orderLineSchema).min(1, "Chọn ít nhất 1 món"),
-  noteInternal: optionalText(500),
-});
+/** Hình thức nhận + thông tin ship (bắt buộc khi ship). */
+const deliveryFields = {
+  fulfillment: z.enum(FULFILLMENTS),
+  recipientName: optionalText(100),
+  recipientPhone: optionalText(20),
+  recipientAddress: optionalText(300),
+};
+
+function requireShipInfo<T extends { fulfillment: string; recipientName: string | null; recipientPhone: string | null; recipientAddress: string | null }>(
+  v: T,
+  ctx: z.RefinementCtx,
+) {
+  if (v.fulfillment !== "sg_ship") return;
+  if (!v.recipientName) ctx.addIssue({ code: "custom", path: ["recipientName"], message: "Nhập tên người nhận" });
+  if (!v.recipientPhone || !/^[0-9+ .-]{8,20}$/.test(v.recipientPhone)) {
+    ctx.addIssue({ code: "custom", path: ["recipientPhone"], message: "Nhập số điện thoại người nhận" });
+  }
+  if (!v.recipientAddress) ctx.addIssue({ code: "custom", path: ["recipientAddress"], message: "Nhập địa chỉ nhận hàng" });
+}
+
+export const createOrderSchema = feeSchema
+  .extend({
+    campaignId: z.number().int().positive(),
+    customerId: z.number().int().positive(),
+    items: z.array(orderLineSchema).min(1, "Chọn ít nhất 1 món"),
+    noteInternal: optionalText(500),
+    shippingFee: money.nullable().default(null),
+    ...deliveryFields,
+  })
+  .superRefine(requireShipInfo);
 export type CreateOrderInput = z.input<typeof createOrderSchema>;
 
-export const updateOrderSchema = feeSchema.extend({
-  items: z.array(orderLineSchema).min(1, "Đơn phải có ít nhất 1 món"),
-  noteInternal: optionalText(500),
-});
+export const updateOrderSchema = feeSchema
+  .extend({
+    customerId: z.number().int().positive(),
+    items: z.array(orderLineSchema).min(1, "Đơn phải có ít nhất 1 món"),
+    noteInternal: optionalText(500),
+    shippingFee: money.nullable().default(null),
+    ...deliveryFields,
+  })
+  .superRefine(requireShipInfo);
 export type UpdateOrderInput = z.input<typeof updateOrderSchema>;
+
+/** Khách tự đặt hàng trên web. */
+export const publicOrderSchema = z
+  .object({
+    campaignId: z.number().int().positive(),
+    socialName: z.string().trim().min(1, "Nhập tên social để shop nhận ra bạn").max(100),
+    platform: z.enum(PLATFORMS).nullable().optional(),
+    items: z
+      .array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().min(1).max(99) }))
+      .min(1, "Chọn ít nhất 1 món")
+      .max(50),
+    customerNote: optionalText(300),
+    /** Bẫy bot: ô ẩn, người thật không điền */
+    website: z.string().max(0).optional(),
+    ...deliveryFields,
+  })
+  .superRefine(requireShipInfo);
+export type PublicOrderInput = z.input<typeof publicOrderSchema>;
 
 export const orderStateSchema = z
   .object({
@@ -76,12 +145,40 @@ export const splitOrderSchema = z.object({
   itemIds: z.array(z.number().int().positive()).min(1, "Chọn món cần tách"),
 });
 
+export const stockMoveSchema = z.object({
+  campaignId: z.number().int().positive(),
+  productId: z.number().int().positive(),
+  location: z.enum(STOCK_LOCATIONS),
+  /** Âm = bớt (nhập nhầm, hàng lỗi) */
+  quantity: z
+    .number()
+    .int()
+    .min(-999)
+    .max(999)
+    .refine((v) => v !== 0, "Số lượng phải khác 0"),
+  note: optionalText(200),
+});
+export type StockMoveInput = z.input<typeof stockMoveSchema>;
+
+export const stockTransferSchema = z.object({
+  campaignId: z.number().int().positive(),
+  productId: z.number().int().positive(),
+  from: z.enum(STOCK_LOCATIONS),
+  quantity: z.number().int().min(1).max(999),
+});
+export type StockTransferInput = z.input<typeof stockTransferSchema>;
+
 export const settingsSchema = z.object({
   shopName: z.string().trim().min(1).max(80),
   contactUrl: optionalText(300),
   contactNote: optionalText(300),
   feeMode: z.enum(FEE_MODES),
   feeRate: money,
+  /** Mã BIN ngân hàng (6 số, theo NAPAS) để tạo QR chuyển khoản */
+  bankBin: optionalText(10),
+  bankName: optionalText(60),
+  bankAccount: optionalText(30),
+  bankAccountName: optionalText(80),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -91,4 +188,8 @@ export const DEFAULT_SETTINGS: Settings = {
   contactNote: null,
   feeMode: "per_item",
   feeRate: 0,
+  bankBin: null,
+  bankName: null,
+  bankAccount: null,
+  bankAccountName: null,
 };

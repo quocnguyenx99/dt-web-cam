@@ -1,4 +1,4 @@
-import { BanknoteIcon, ChevronRightIcon, LandmarkIcon, RotateCcwIcon, Undo2Icon } from "lucide-react";
+import { BanknoteIcon, CheckIcon, ChevronRightIcon, LandmarkIcon, RotateCcwIcon, Undo2Icon, XIcon } from "lucide-react";
 import { METHOD_LABEL, type OrderStatus, STATUS_SHORT } from "@shared/constants";
 import type { OrderSummary } from "@shared/types";
 import { Button } from "@/components/ui/button";
@@ -7,13 +7,13 @@ import { useChangeOrderState } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const NEXT: Partial<Record<OrderStatus, OrderStatus>> = { preparing: "ready", ready: "delivered" };
-const PREV: Partial<Record<OrderStatus, OrderStatus>> = { ready: "preparing", delivered: "ready" };
-const NEXT_LABEL: Partial<Record<OrderStatus, string>> = { preparing: "Soạn xong", ready: "Đã giao" };
+const PREV: Partial<Record<OrderStatus, OrderStatus>> = { preparing: "pending", ready: "preparing", delivered: "ready" };
+const NEXT_LABEL: Partial<Record<OrderStatus, string>> = { preparing: "Đủ hàng", ready: "Đã giao" };
 
-/** Nút 1 chạm: chuyển bước tiếp theo + đánh dấu đã thu (TM/CK). Mỗi thao tác đều có Hoàn tác. */
+/** Nút 1 chạm: xác nhận / chuyển bước tiếp theo + đánh dấu đã thu (TM/CK). Mỗi thao tác đều có Hoàn tác. */
 export function OrderQuickActions({ order, showBack = false, className }: { order: OrderSummary; showBack?: boolean; className?: string }) {
   const { change, isPending } = useChangeOrderState();
-  const tag = `#${order.code} · ${order.socialName}`;
+  const tag = `#${order.code} ${order.socialName}`;
 
   if (order.cancelledAt !== null) {
     return (
@@ -25,12 +25,26 @@ export function OrderQuickActions({ order, showBack = false, className }: { orde
     );
   }
 
+  // Đơn khách tự đặt: shop xác nhận khi đã nhận ảnh bill qua inbox
+  if (order.status === "pending") {
+    return (
+      <div className={cn("flex flex-wrap gap-2", className)}>
+        <Button size="sm" disabled={isPending} onClick={() => change(order, { status: "preparing" }, `Đã xác nhận ${tag}`)}>
+          <CheckIcon /> Xác nhận đơn
+        </Button>
+        <Button size="sm" variant="outline" className="text-destructive" disabled={isPending} onClick={() => change(order, { cancelled: true }, `Đã từ chối ${tag}`)}>
+          <XIcon /> Từ chối
+        </Button>
+      </div>
+    );
+  }
+
   const next = NEXT[order.status];
   const prev = PREV[order.status];
   return (
     <div className={cn("flex flex-wrap gap-2", className)}>
       {showBack && prev && (
-        <Button size="sm" variant="outline" disabled={isPending} onClick={() => change(order, { status: prev }, `${tag} → ${STATUS_SHORT[prev]}`)}>
+        <Button size="sm" variant="outline" disabled={isPending} onClick={() => change(order, { status: prev }, `${tag}: về "${STATUS_SHORT[prev]}"`)}>
           <Undo2Icon /> Về "{STATUS_SHORT[prev]}"
         </Button>
       )}
@@ -39,7 +53,7 @@ export function OrderQuickActions({ order, showBack = false, className }: { orde
           size="sm"
           variant={next === "ready" ? "default" : "success"}
           disabled={isPending}
-          onClick={() => change(order, { status: next }, `${tag} → ${STATUS_SHORT[next]}`)}
+          onClick={() => change(order, { status: next }, `${tag}: ${STATUS_SHORT[next]}`)}
         >
           {NEXT_LABEL[order.status]} <ChevronRightIcon />
         </Button>

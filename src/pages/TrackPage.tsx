@@ -1,0 +1,101 @@
+import { useMutation } from "@tanstack/react-query";
+import { Loader2Icon, SearchIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import type { PublicLookupResult, PublicOrder } from "@shared/types";
+import { PublicShell } from "@/components/public/public-shell";
+import { Receipt } from "@/components/public/receipt";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { api, errorMessage } from "@/lib/api";
+import { billPath, usePublicShop } from "@/lib/public-api";
+
+type Mode = "code" | "name";
+
+export default function TrackPage() {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const shop = usePublicShop().data;
+  const [mode, setMode] = useState<Mode>(params.get("name") ? "name" : "code");
+  const [code, setCode] = useState(params.get("code") ?? "");
+  const [name, setName] = useState(params.get("name") ?? "");
+
+  const track = useMutation({
+    mutationFn: (input: { code: number; name: string }) =>
+      api<{ order: PublicOrder; accessKey: string }>("/api/public/track", { method: "POST", json: input }),
+    onSuccess: (res) => navigate(billPath(res.order.code, res.accessKey)),
+  });
+  const lookup = useMutation({
+    mutationFn: (value: string) => api<PublicLookupResult>("/api/public/lookup", { method: "POST", json: { name: value } }),
+  });
+
+  // Link cũ trong tin nhắn (?name=…) thì tra luôn
+  useEffect(() => {
+    const initial = params.get("name");
+    if (initial) lookup.mutate(initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (mode === "code") {
+      const n = Number(code.replace(/\D/g, ""));
+      if (n && name.trim()) track.mutate({ code: n, name: name.trim() });
+    } else if (name.trim()) {
+      setParams({ name: name.trim() }, { replace: true });
+      lookup.mutate(name.trim());
+    }
+  }
+
+  const error = mode === "code" ? track.error : lookup.error;
+  const pending = track.isPending || lookup.isPending;
+
+  return (
+    <PublicShell title="Tra cứu đơn">
+      <h1 className="font-display text-2xl font-extrabold">Tra cứu đơn</h1>
+      <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
+        <TabsList>
+          <TabsTrigger value="code">Theo số đơn</TabsTrigger>
+          <TabsTrigger value="name">Tất cả đơn của tôi</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <form onSubmit={submit} className="flex flex-col gap-3 rounded-3xl bg-card p-4">
+        {mode === "code" && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="code">Số đơn trên bill</Label>
+            <Input id="code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" placeholder="Ví dụ: 27" autoComplete="off" />
+          </div>
+        )}
+        <div className="grid gap-1.5">
+          <Label htmlFor="name">Tên social bạn dùng khi đặt</Label>
+          <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Tên Facebook / Zalo / IG" autoComplete="nickname" maxLength={100} />
+        </div>
+        <Button type="submit" size="lg" disabled={pending || !name.trim() || (mode === "code" && !code.trim())}>
+          {pending ? <Loader2Icon className="animate-spin" /> : <SearchIcon />}
+          Tra cứu
+        </Button>
+        {error && (
+          <p className="text-center text-sm font-medium text-destructive" role="alert">
+            {errorMessage(error)}
+          </p>
+        )}
+      </form>
+
+      {mode === "name" && lookup.data && (
+        <section className="flex flex-col gap-5">
+          <p className="text-muted-foreground">
+            {lookup.data.socialName} có {lookup.data.orders.length} đơn.
+          </p>
+          {lookup.data.orders.map((o) => (
+            <div key={o.code} className="drop-shadow-[0_8px_14px_rgba(217,74,123,0.12)]">
+              <Receipt order={o} shop={shop} />
+            </div>
+          ))}
+        </section>
+      )}
+    </PublicShell>
+  );
+}

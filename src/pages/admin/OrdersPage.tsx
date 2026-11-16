@@ -1,32 +1,47 @@
-import { ClipboardListIcon, SearchIcon } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { ClipboardListIcon, PackageCheckIcon, SearchIcon } from "lucide-react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { OrderSummary } from "@shared/types";
 import { OrderQuickActions } from "@/components/order-actions";
-import { PaymentBadge, StatusBadge } from "@/components/order-bits";
+import { FulfillmentBadge, PaymentBadge, StatusBadge } from "@/components/order-bits";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useCurrentCampaign } from "@/lib/campaign";
 import { formatAgo, formatVnd } from "@/lib/format";
-import { type OrderTab, useOrderCounts, useOrders } from "@/lib/queries";
+import { type OrderTab, type OrderWhere, useOrderCounts, useOrders, useStock } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const TABS: { value: OrderTab; label: string }[] = [
-  { value: "preparing", label: "Đang soạn" },
-  { value: "ready", label: "Sẵn sàng" },
+  { value: "pending", label: "Chờ xác nhận" },
+  { value: "preparing", label: "Đã tiếp nhận" },
+  { value: "ready", label: "Đủ hàng" },
   { value: "delivered", label: "Đã giao" },
   { value: "cancelled", label: "Đã huỷ" },
 ];
 
+const WHERE: { value: OrderWhere | null; label: string }[] = [
+  { value: null, label: "Tất cả" },
+  { value: "concert", label: "Nhận tại concert" },
+  { value: "sg", label: "Đơn SG" },
+];
+
 export default function OrdersPage() {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as OrderTab) || "preparing";
+  const { campaign } = useCurrentCampaign();
+  const counts = useOrderCounts(campaign?.id).data;
+  const defaultTab: OrderTab = counts?.pending ? "pending" : "preparing";
+  const tab = (params.get("tab") as OrderTab) || defaultTab;
   const unpaid = params.get("unpaid") === "1";
+  const packableOnly = params.get("packable") === "1";
+  const where = (params.get("where") as OrderWhere | null) ?? undefined;
   const [search, setSearch] = useState("");
   const q = useDeferredValue(search.trim());
-  const counts = useOrderCounts().data;
-  const orders = useOrders({ tab: q ? "all" : tab, unpaid, q });
+  const orders = useOrders({ campaignId: campaign?.id, tab: q ? "all" : tab, unpaid, where, q });
+  const stock = useStock(tab === "preparing" ? campaign?.id : undefined);
+  const packable = useMemo(() => new Set(stock.data?.packableOrderIds ?? []), [stock.data]);
 
   function update(next: Record<string, string | null>) {
     const p = new URLSearchParams(params);
@@ -34,51 +49,79 @@ export default function OrdersPage() {
     setParams(p, { replace: true });
   }
 
+  const list = (orders.data ?? []).filter((o) => !packableOnly || tab !== "preparing" || packable.has(o.id));
+
   return (
     <div className="flex flex-col gap-3">
       <div className="relative">
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm theo tên khách hoặc mã đơn" className="pl-9" />
+        <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm tên khách hoặc số đơn" className="pl-10" aria-label="Tìm đơn" />
       </div>
 
       {!q && (
-        <Tabs value={tab} onValueChange={(v) => update({ tab: v })}>
+        <Tabs value={tab} onValueChange={(v) => update({ tab: v, packable: null })}>
           <TabsList>
-            {TABS.map((t) => (
-              <TabsTrigger key={t.value} value={t.value}>
-                {t.label}
-                {counts && t.value !== "delivered" && counts[t.value as keyof typeof counts] > 0 && (
-                  <span className="rounded-full bg-primary/15 px-1.5 text-xs text-primary">{counts[t.value as keyof typeof counts]}</span>
-                )}
-              </TabsTrigger>
-            ))}
+            {TABS.map((t) => {
+              const n = counts?.[t.value as keyof typeof counts] ?? 0;
+              return (
+                <TabsTrigger key={t.value} value={t.value}>
+                  {t.label}
+                  {t.value !== "delivered" && t.value !== "cancelled" && n > 0 && (
+                    <span className={cn("rounded-full px-1.5 text-xs", t.value === "pending" ? "bg-primary text-white" : "bg-primary/15 text-primary")}>{n}</span>
+                  )}
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
         </Tabs>
       )}
 
-      <label className="flex w-fit items-center gap-2 text-sm">
-        <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={unpaid} onChange={(e) => update({ unpaid: e.target.checked ? "1" : null })} />
-        Chỉ đơn chưa thu tiền {counts ? `(${counts.unpaid})` : ""}
-      </label>
+      <div className="-mx-4 flex flex-wrap items-center gap-2 px-4">
+        {WHERE.map((w) => (
+          <button
+            key={w.label}
+            type="button"
+            aria-pressed={where === (w.value ?? undefined)}
+            onClick={() => update({ where: w.value })}
+            className={cn(
+              "rounded-full border-2 px-3 py-1 text-sm font-semibold",
+              where === (w.value ?? undefined) ? "border-plum bg-plum text-white" : "border-border bg-card",
+            )}
+          >
+            {w.label}
+          </button>
+        ))}
+        <label className="ml-auto flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={unpaid} onChange={(e) => update({ unpaid: e.target.checked ? "1" : null })} />
+          Chưa thu {counts ? `(${counts.unpaid})` : ""}
+        </label>
+      </div>
+
+      {tab === "preparing" && !q && (
+        <label className="flex w-fit items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm font-semibold text-success">
+          <input type="checkbox" className="size-4 accent-[var(--success)]" checked={packableOnly} onChange={(e) => update({ packable: e.target.checked ? "1" : null })} />
+          Chỉ đơn đã đủ hàng để soạn ({packable.size})
+        </label>
+      )}
 
       {orders.isPending ? (
         <div className="flex flex-col gap-3">
           <Skeleton className="h-36" />
           <Skeleton className="h-36" />
         </div>
-      ) : orders.data?.length ? (
+      ) : list.length ? (
         <div className={cn("flex flex-col gap-3 transition-opacity", orders.isPlaceholderData && "opacity-60")}>
-          {orders.data.map((o) => (
-            <OrderCard key={o.id} order={o} />
+          {list.map((o) => (
+            <OrderCard key={o.id} order={o} packable={tab === "preparing" && packable.has(o.id)} />
           ))}
         </div>
       ) : (
         <div className="flex flex-col items-center gap-2 py-16 text-center text-muted-foreground">
           <ClipboardListIcon className="size-10 opacity-40" />
-          <p>{q ? "Không tìm thấy đơn phù hợp" : "Chưa có đơn nào ở mục này"}</p>
+          <p>{q ? "Không tìm thấy đơn phù hợp" : tab === "pending" ? "Không có đơn nào chờ xác nhận" : "Chưa có đơn nào ở mục này"}</p>
           {!q && tab === "preparing" && (
-            <Link to="/admin/orders/new" className="text-sm font-medium text-primary">
-              + Tạo đơn mới
+            <Link to="/admin/orders/new" className="text-sm font-semibold text-primary">
+              Tạo đơn mới
             </Link>
           )}
         </div>
@@ -87,27 +130,36 @@ export default function OrdersPage() {
   );
 }
 
-function OrderCard({ order }: { order: OrderSummary }) {
+function OrderCard({ order, packable }: { order: OrderSummary; packable: boolean }) {
   return (
-    <Card className={cn("flex flex-col gap-3 p-4", order.cancelledAt && "opacity-70")}>
+    <Card className={cn("flex flex-col gap-3 p-4", order.cancelledAt && "opacity-70", order.status === "pending" && !order.cancelledAt && "border-2 border-butter")}>
       <Link to={`/admin/orders/${order.id}`} className="flex flex-col gap-2">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="truncate font-semibold">{order.socialName}</p>
-            <p className="text-xs text-muted-foreground">
-              #{order.code} · {formatAgo(order.createdAt)}
-            </p>
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="font-display text-xl font-extrabold text-primary">#{order.code}</span>
+            <span className="truncate font-semibold">{order.socialName}</span>
           </div>
-          <div className="text-right">
-            <p className="font-semibold text-primary">{formatVnd(order.total)}</p>
+          <div className="shrink-0 text-right">
+            <p className="font-display text-lg font-bold tabular-nums">{formatVnd(order.total)}</p>
             <p className="text-xs text-muted-foreground">{order.itemCount} món</p>
           </div>
         </div>
+        <p className="text-xs text-muted-foreground">
+          {order.source === "customer" ? "Khách tự đặt " : "Tạo "}
+          {formatAgo(order.createdAt)}
+        </p>
         <div className="flex flex-wrap gap-1.5">
           <StatusBadge order={order} />
           <PaymentBadge order={order} />
+          <FulfillmentBadge fulfillment={order.fulfillment} />
+          {packable && (
+            <Badge variant="ready">
+              <PackageCheckIcon /> Có đủ hàng
+            </Badge>
+          )}
         </div>
-        {order.noteInternal && <p className="line-clamp-2 rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">📝 {order.noteInternal}</p>}
+        {order.customerNote && <p className="line-clamp-2 rounded-xl bg-butter/60 px-3 py-1.5 text-xs">Khách ghi: {order.customerNote}</p>}
+        {order.noteInternal && <p className="line-clamp-2 rounded-xl bg-muted px-3 py-1.5 text-xs text-muted-foreground">Ghi chú: {order.noteInternal}</p>}
       </Link>
       <OrderQuickActions order={order} />
     </Card>

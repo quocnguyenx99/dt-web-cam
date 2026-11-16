@@ -16,10 +16,10 @@ export default defineConfig({
       manifest: {
         name: "Đơn Cam",
         short_name: "Đơn Cam",
-        description: "Quản lý và tra cứu đơn hàng",
+        description: "Quản lý đơn, kho và tra cứu đơn hàng",
         lang: "vi",
-        theme_color: "#ea580c",
-        background_color: "#ffffff",
+        theme_color: "#ffd6e3",
+        background_color: "#fff7f2",
         display: "standalone",
         start_url: "/admin",
         icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],

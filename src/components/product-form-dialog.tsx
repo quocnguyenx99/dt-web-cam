@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/api";
 import { uploadProductImage } from "@/lib/image";
+import { useCurrentCampaign } from "@/lib/campaign";
 import { useDeleteProduct, useProducts, useSaveProduct } from "@/lib/queries";
 
 interface Props {
@@ -21,23 +22,24 @@ interface Props {
   onSaved?: (product: Product) => void;
 }
 
-const empty: ProductInput = { name: "", price: 0, collection: null, variant: null, imageKey: null, isActive: true };
+const empty = { name: "", price: 0, collection: null, variant: null, imageKey: null, isActive: true };
 
 export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Props) {
   const save = useSaveProduct();
   const remove = useDeleteProduct();
-  const { data: products } = useProducts();
+  const campaignId = useCurrentCampaign().campaign?.id ?? 0;
+  const { data: products } = useProducts(campaignId || undefined);
   const [uploading, setUploading] = useState(false);
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const form = useForm<ProductInput>({ resolver: zodResolver(productInputSchema) as never, defaultValues: empty });
+  const form = useForm<ProductInput>({ resolver: zodResolver(productInputSchema) as never, defaultValues: { ...empty, campaignId } });
   const imageKey = form.watch("imageKey");
   const name = form.watch("name");
 
   useEffect(() => {
-    if (open) form.reset(product ? { ...product } : empty);
-  }, [open, product, form]);
+    if (open) form.reset(product ? { ...product } : { ...empty, campaignId });
+  }, [open, product, form, campaignId]);
 
   const collections = [...new Set((products ?? []).map((p) => p.collection).filter(Boolean))] as string[];
 

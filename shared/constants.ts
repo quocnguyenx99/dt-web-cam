@@ -1,4 +1,4 @@
-export const ORDER_STATUSES = ["preparing", "ready", "delivered"] as const;
+export const ORDER_STATUSES = ["pending", "preparing", "ready", "delivered"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const PAYMENT_STATUSES = ["unpaid", "paid"] as const;
@@ -14,14 +14,16 @@ export const PLATFORMS = ["facebook", "instagram", "zalo", "tiktok", "threads", 
 export type Platform = (typeof PLATFORMS)[number];
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
-  preparing: "Đang soạn",
-  ready: "Đã soạn xong – có thể nhận",
+  pending: "Chờ shop xác nhận",
+  preparing: "Đã tiếp nhận",
+  ready: "Đã đủ hàng",
   delivered: "Đã giao",
 };
 
 export const STATUS_SHORT: Record<OrderStatus, string> = {
-  preparing: "Đang soạn",
-  ready: "Sẵn sàng nhận",
+  pending: "Chờ xác nhận",
+  preparing: "Đã tiếp nhận",
+  ready: "Đã đủ hàng",
   delivered: "Đã giao",
 };
 
@@ -40,3 +42,28 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
 
 /** Món thêm sau thời điểm tạo đơn quá khoảng này được gắn nhãn "Mới thêm". */
 export const ADDED_LATER_THRESHOLD_MS = 60_000;
+
+export const ORDER_SOURCES = ["admin", "customer"] as const;
+export type OrderSource = (typeof ORDER_SOURCES)[number];
+
+export const FULFILLMENTS = ["concert", "sg_pickup", "sg_ship"] as const;
+export type Fulfillment = (typeof FULFILLMENTS)[number];
+
+export const FULFILLMENT_LABEL: Record<Fulfillment, string> = {
+  concert: "Nhận tại concert",
+  sg_pickup: "SG – tự đến lấy",
+  sg_ship: "SG – ship tận nơi",
+};
+
+export const STOCK_LOCATIONS = ["warehouse", "concert"] as const;
+export type StockLocation = (typeof STOCK_LOCATIONS)[number];
+
+export const LOCATION_LABEL: Record<StockLocation, string> = { warehouse: "Kho (khách sạn)", concert: "Tại concert" };
+
+/** Đơn concert trả bằng hàng mang tới concert; đơn SG lấy từ kho. */
+export function locationOf(fulfillment: Fulfillment): StockLocation {
+  return fulfillment === "concert" ? "concert" : "warehouse";
+}
+
+export const STOCK_KINDS = ["purchase", "transfer", "adjust"] as const;
+export type StockKind = (typeof STOCK_KINDS)[number];

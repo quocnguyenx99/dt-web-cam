@@ -1,20 +1,26 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type {
+  CampaignInput,
   CreateOrderInput,
   CustomerInput,
   OrderStateInput,
   ProductInput,
   Settings,
+  StockMoveInput,
+  StockTransferInput,
   UpdateOrderInput,
 } from "@shared/schemas";
 import type {
+  Campaign,
+  CampaignWithCounts,
   Customer,
   CustomerWithOpenOrders,
   OrderDetail,
   OrderSummary,
   Product,
   Stats,
+  StockReport,
   UpdateOrderResult,
 } from "@shared/types";
 import { api, errorMessage } from "./api";
@@ -43,9 +49,41 @@ export function useSaveSettings() {
   });
 }
 
+// ---------- Campaigns ----------
+export function useCampaigns() {
+  return useQuery({ queryKey: ["campaigns"], queryFn: () => api<CampaignWithCounts[]>("/api/campaigns"), staleTime: 30_000 });
+}
+
+export function useSaveCampaign() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id?: number; input: CampaignInput }) =>
+      id
+        ? api<Campaign>(`/api/campaigns/${id}`, { method: "PUT", json: input })
+        : api<Campaign>("/api/campaigns", { method: "POST", json: input }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["campaigns"] });
+      qc.invalidateQueries({ queryKey: ["products"] });
+    },
+  });
+}
+
+export function useDeleteCampaign() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api(`/api/campaigns/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["campaigns"] }),
+  });
+}
+
 // ---------- Products ----------
-export function useProducts() {
-  return useQuery({ queryKey: ["products"], queryFn: () => api<Product[]>("/api/products"), staleTime: 30_000 });
+export function useProducts(campaignId: number | undefined) {
+  return useQuery({
+    queryKey: ["products", campaignId],
+    queryFn: () => api<Product[]>(`/api/products?campaignId=${campaignId}`),
+    staleTime: 30_000,
+    enabled: !!campaignId,
+  });
 }
 
 export function useSaveProduct() {
@@ -55,7 +93,10 @@ export function useSaveProduct() {
       id
         ? api<Product>(`/api/products/${id}`, { method: "PUT", json: input })
         : api<Product>("/api/products", { method: "POST", json: input }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["stock"] });
+    },
   });
 }
 
@@ -115,11 +156,14 @@ export function useDeleteCustomer() {
 }
 
 // ---------- Orders ----------
-export type OrderTab = "preparing" | "ready" | "delivered" | "cancelled" | "all";
-export type OrderCounts = Record<"preparing" | "ready" | "delivered" | "cancelled" | "unpaid", number>;
+export type OrderTab = "pending" | "preparing" | "ready" | "delivered" | "cancelled" | "all";
+export type OrderCounts = Record<"pending" | "preparing" | "ready" | "delivered" | "cancelled" | "unpaid", number>;
+export type OrderWhere = "concert" | "sg";
 
-export function useOrders(params: { tab: OrderTab; unpaid?: boolean; q?: string; customerId?: number }) {
+export function useOrders(params: { campaignId?: number; tab: OrderTab; unpaid?: boolean; where?: OrderWhere; q?: string; customerId?: number }) {
   const search = new URLSearchParams({ tab: params.tab });
+  if (params.campaignId) search.set("campaignId", String(params.campaignId));
+  if (params.where) search.set("where", params.where);
   if (params.unpaid) search.set("unpaid", "1");
   if (params.q) search.set("q", params.q);
   if (params.customerId) search.set("customerId", String(params.customerId));
@@ -131,11 +175,12 @@ export function useOrders(params: { tab: OrderTab; unpaid?: boolean; q?: string;
   });
 }
 
-export function useOrderCounts() {
+export function useOrderCounts(campaignId: number | undefined) {
   return useQuery({
-    queryKey: ["orders", "counts"],
-    queryFn: () => api<OrderCounts>("/api/orders/counts"),
+    queryKey: ["orders", "counts", campaignId],
+    queryFn: () => api<OrderCounts>(`/api/orders/counts?campaignId=${campaignId}`),
     refetchInterval: REFRESH_MS,
+    enabled: !!campaignId,
   });
 }
 
@@ -154,6 +199,7 @@ function useInvalidateOrders() {
     qc.invalidateQueries({ queryKey: ["orders"] });
     qc.invalidateQueries({ queryKey: ["customers"] });
     qc.invalidateQueries({ queryKey: ["stats"] });
+    qc.invalidateQueries({ queryKey: ["stock"] });
   };
 }
 
@@ -183,7 +229,7 @@ export function useSplitOrder() {
   });
 }
 
-type StateSnapshot = Pick<OrderSummary, "id" | "status" | "paymentStatus" | "paymentMethod" | "cancelledAt">;
+export type StateSnapshot = Pick<OrderSummary, "id" | "status" | "paymentStatus" | "paymentMethod" | "cancelledAt">;
 
 /** Tính thao tác ngược để nút "Hoàn tác" đưa đơn về đúng trạng thái trước đó. */
 function reverseOf(order: StateSnapshot, input: OrderStateInput): OrderStateInput {
@@ -234,13 +280,54 @@ export function useChangeOrderState() {
 }
 
 // ---------- Stats ----------
-export function useStats(range: { from?: number; to?: number }) {
+export function useStats(range: { from?: number; to?: number; campaignId?: number }) {
   const search = new URLSearchParams();
+  if (range.campaignId) search.set("campaignId", String(range.campaignId));
   if (range.from) search.set("from", String(range.from));
   if (range.to) search.set("to", String(range.to));
   return useQuery({
     queryKey: ["stats", range],
     queryFn: () => api<Stats>(`/api/stats?${search}`),
     placeholderData: keepPreviousData,
+  });
+}
+
+// ---------- Stock ----------
+export function useStock(campaignId: number | undefined) {
+  return useQuery({
+    queryKey: ["stock", campaignId],
+    queryFn: () => api<StockReport>(`/api/stock?campaignId=${campaignId}`),
+    enabled: !!campaignId,
+    refetchInterval: REFRESH_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
+function useInvalidateStock() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: ["stock"] });
+}
+
+export function useAddStockMove() {
+  const onSuccess = useInvalidateStock();
+  return useMutation({
+    mutationFn: (input: StockMoveInput) => api<{ id: number }>("/api/stock/moves", { method: "POST", json: input }),
+    onSuccess,
+  });
+}
+
+export function useTransferStock() {
+  const onSuccess = useInvalidateStock();
+  return useMutation({
+    mutationFn: (input: StockTransferInput) => api<{ groupId: string }>("/api/stock/transfer", { method: "POST", json: input }),
+    onSuccess,
+  });
+}
+
+export function useDeleteStockMove() {
+  const onSuccess = useInvalidateStock();
+  return useMutation({
+    mutationFn: (id: number) => api(`/api/stock/moves/${id}`, { method: "DELETE" }),
+    onSuccess,
   });
 }

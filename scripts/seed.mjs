@@ -1,5 +1,6 @@
 // Tạo dữ liệu mẫu cho database LOCAL qua API của dev server.
 // Cách dùng: npm run dev (cửa sổ khác) → npm run db:seed [-- http://localhost:5173] [--force]
+// Tạo 2 đợt: "Fanmeeting Sài Gòn" (đã đóng) và "Concert Hà Nội" (đang nhận đơn): đơn shop tạo, đơn khách tự đặt, nhập hàng 2 nơi.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -86,19 +87,26 @@ const SETTINGS = {
   contactNote: "Nhắn tin cho shop để hẹn giờ và chỗ nhận hàng nhé!",
   feeMode: "per_item",
   feeRate: 5000,
+  bankBin: "970436",
+  bankName: "Vietcombank",
+  bankAccount: "1234567890",
+  bankAccountName: "SHOP DUNG CAM",
 };
 
 // key, tên, bộ, biến thể, giá, hue ảnh (null = không ảnh), hình, đang bán
-const PRODUCTS = [
+const OLD_PRODUCTS = [
   ["albumA", "Album Midnight Bloom", "Album Midnight Bloom", "Ver. A", 420000, 265, "square"],
-  ["albumB", "Album Midnight Bloom", "Album Midnight Bloom", "Ver. B", 420000, 330, "square"],
   ["pc", "Bộ photocard 5 tấm", "Album Midnight Bloom", null, 85000, 200, "square"],
   ["lightstick", "Lightstick v2", null, null, 950000, 50, "circle"],
+  ["poster", "Poster gập A3", null, null, 40000, null],
+];
+// Đợt mới sao chép 4 món trên rồi thêm các món sau
+const NEW_PRODUCTS = [
+  ["albumB", "Album Midnight Bloom", "Album Midnight Bloom", "Ver. B", 420000, 330, "square"],
   ["mkRed", "Móc khoá acrylic chibi", "Móc khoá Chibi", "Đỏ", 65000, 0, "circle"],
   ["mkBlue", "Móc khoá acrylic chibi", "Móc khoá Chibi", "Xanh", 65000, 215, "circle"],
   ["mkYellow", "Móc khoá acrylic chibi", "Móc khoá Chibi", "Vàng", 65000, 45, "circle"],
   ["sg", "Season's Greetings 2027", null, null, 780000, 150, "square"],
-  ["poster", "Poster gập A3", null, null, 40000, null],
   ["sticker", "Sticker pack", null, null, 25000, null],
   ["shirtM", "Áo thun Tour 2026", "Áo Tour 2026", "Size M", 350000, 25, "square"],
   ["shirtL", "Áo thun Tour 2026", "Áo Tour 2026", "Size L", 350000, 25, "square"],
@@ -107,7 +115,7 @@ const PRODUCTS = [
 
 const CUSTOMERS = [
   ["linh", "Linh Nguyễn", "facebook", "fb.com/linh.nguyen.99"],
-  ["linhZalo", "Linh Nguyễn (Zalo)", "zalo", "Khác người với Linh Nguyễn bên FB – SĐT đuôi 482"],
+  ["linhZalo", "Linh Nguyễn (Zalo)", "zalo", "Khác người với Linh Nguyễn bên FB, SĐT đuôi 482"],
   ["tram", "Trâm Anh", "instagram", null],
   ["thu", "Minh Thư", "facebook", "Hay nhận ở cổng trường"],
   ["ngoc", "Bảo Ngọc", "tiktok", null],
@@ -115,57 +123,127 @@ const CUSTOMERS = [
   ["han", "Gia Hân", "threads", null],
   ["klinh", "Khánh Linh", "instagram", null],
   ["kiet", "Tuấn Kiệt", "zalo", null],
-  ["phuong", "Mai Phương", "facebook", "Mới hỏi giá, chưa chốt đơn"],
 ];
 
 const cash = { paymentStatus: "paid", paymentMethod: "cash" };
 const transfer = { paymentStatus: "paid", paymentMethod: "transfer" };
 const ready = { status: "ready" };
 const delivered = { status: "delivered" };
+const concert = { fulfillment: "concert" };
+const sgPickup = { fulfillment: "sg_pickup" };
+const ship = (recipientName, recipientPhone, recipientAddress, shippingFee = null) => ({
+  fulfillment: "sg_ship",
+  recipientName,
+  recipientPhone,
+  recipientAddress,
+  shippingFee,
+});
 
 // ago: số giờ trước hiện tại lúc tạo đơn; steps: [số giờ sau khi tạo, thay đổi]
-const ORDERS = [
-  { c: "linh", ago: 220, items: [["albumA", 1], ["pc", 2]], steps: [[26, ready], [27, transfer], [50, delivered]] },
-  { c: "tram", ago: 196, items: [["lightstick", 1]], steps: [[24, ready], [48, cash], [48.2, delivered]] },
-  { c: "thu", ago: 170, items: [["mkRed", 1], ["mkBlue", 1], ["mkYellow", 1]], note: "Khách đổi ý, huỷ đơn", steps: [[3, { cancelled: true }]] },
-  { c: "ngoc", ago: 150, items: [["sg", 1], ["poster", 1]], note: "Đã giao, hẹn chuyển khoản cuối tuần", steps: [[30, ready], [55, delivered]] },
-  { c: "vy", ago: 125, items: [["albumB", 2]], steps: [[20, ready], [21, transfer]] },
-  { c: "han", ago: 100, items: [["shirtM", 1], ["sticker", 2]], steps: [[18, ready]] },
-  { c: "klinh", ago: 78, items: [["pc", 1], ["poster", 1]], steps: [[1, transfer]] },
-  { c: "kiet", ago: 70, items: [["lightstick", 1], ["mkRed", 2]], fee: { feeMode: "per_order", feeRate: 20000 }, steps: [[40, ready], [41, cash], [41.1, delivered]] },
-  { c: "linhZalo", ago: 52, items: [["shirtL", 1]], steps: [] },
-  // Đã soạn xong + đã thu rồi khách đặt thêm → tự về "Đang soạn" + "Chưa thu", hiện "cần thu thêm"
-  { c: "tram", ago: 45, items: [["albumA", 1], ["albumB", 1]], steps: [[5, ready], [6, transfer], [30, { add: [["pc", 1]] }]] },
-  { c: "thu", ago: 26, items: [["mkBlue", 2], ["sticker", 1]], steps: [[8, ready]] },
-  { c: "ngoc", ago: 14, items: [["albumA", 1]], note: "Khách nhờ giữ hàng tới thứ 7", steps: [] },
-  { c: "vy", ago: 6, items: [["poster", 2], ["sticker", 3]], steps: [[2, ready], [2.1, cash]] },
-  { c: "han", ago: 4, items: [["sg", 1]], steps: [] },
-  { c: "linh", ago: 3, items: [["mkYellow", 1], ["pc", 1]], steps: [] },
-  { c: "klinh", ago: 2, items: [["shirtM", 2]], steps: [[0.5, { cancelled: true }], [1, { cancelled: false }]] },
+const OLD_ORDERS = [
+  { c: "linh", ago: 1500, d: sgPickup, items: [["albumA", 1], ["pc", 2]], steps: [[26, ready], [27, transfer], [50, delivered]] },
+  { c: "tram", ago: 1480, d: concert, items: [["lightstick", 1]], steps: [[24, ready], [48, cash], [48.2, delivered]] },
+  { c: "kiet", ago: 1460, d: concert, items: [["poster", 2], ["pc", 1]], steps: [[3, { cancelled: true }]] },
 ];
+
+const NEW_ORDERS = [
+  { c: "linh", ago: 150, d: concert, items: [["albumA", 1], ["pc", 2]], steps: [[26, ready], [27, transfer]] },
+  { c: "tram", ago: 140, d: ship("Trâm Anh", "0912345682", "12 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP.HCM", 30000), items: [["lightstick", 1]], steps: [[48, transfer]] },
+  { c: "thu", ago: 130, d: concert, items: [["mkRed", 1], ["mkBlue", 1], ["mkYellow", 1]], note: "Khách đổi ý, huỷ đơn", steps: [[3, { cancelled: true }]] },
+  { c: "ngoc", ago: 120, d: sgPickup, items: [["sg", 1], ["poster", 1]], note: "Hẹn chuyển khoản cuối tuần", steps: [] },
+  { c: "vy", ago: 100, d: concert, items: [["albumB", 2]], steps: [[20, ready], [21, transfer], [70, delivered]] },
+  { c: "han", ago: 90, d: ship("Nguyễn Gia Hân", "0987654321", "45 Lê Văn Sỹ, Phường 13, Quận 3, TP.HCM"), items: [["shirtM", 1], ["sticker", 2]], steps: [] },
+  { c: "klinh", ago: 78, d: concert, items: [["pc", 1], ["poster", 1]], steps: [[1, transfer]] },
+  { c: "kiet", ago: 70, d: concert, items: [["lightstick", 1], ["mkRed", 2]], fee: { feeMode: "per_order", feeRate: 20000 }, steps: [[40, ready], [41, cash], [41.1, delivered]] },
+  { c: "linhZalo", ago: 52, d: sgPickup, items: [["shirtL", 1]], steps: [] },
+  // Đã đủ hàng + đã thu rồi khách đặt thêm → tự về "Đã tiếp nhận" + "Chưa thu", hiện "cần thu thêm"
+  { c: "tram", ago: 45, d: concert, items: [["albumA", 1], ["albumB", 1]], steps: [[5, ready], [6, transfer], [30, { add: [["pc", 1]] }]] },
+  { c: "thu", ago: 26, d: concert, items: [["mkBlue", 2], ["sticker", 1]], steps: [[8, ready]] },
+  { c: "ngoc", ago: 14, d: concert, items: [["albumA", 1]], note: "Khách nhờ giữ hàng tới thứ 7", steps: [] },
+  { c: "vy", ago: 6, d: sgPickup, items: [["poster", 2], ["sticker", 3]], steps: [[2, cash]] },
+  { c: "klinh", ago: 2, d: concert, items: [["shirtM", 2]], steps: [[0.5, { cancelled: true }], [1, { cancelled: false }]] },
+];
+
+// Khách tự đặt trên web (giới hạn 5 đơn/phút/IP nên chỉ tạo 4). confirm = shop xác nhận sau x giờ.
+const PUBLIC_ORDERS = [
+  { ago: 30, socialName: "Mai Phương", platform: "facebook", d: concert, items: [["albumB", 1], ["mkYellow", 1]], confirm: 2, note: "Cho mình xin túi giấy nha" },
+  { ago: 5, socialName: "Thảo Vy", platform: "instagram", d: concert, items: [["lightstick", 1], ["pc", 2]] },
+  {
+    ago: 3,
+    socialName: "Hoàng Yến",
+    platform: "tiktok",
+    d: ship("Trần Hoàng Yến", "0909111222", "88 Phan Xích Long, Phường 2, Quận Phú Nhuận, TP.HCM"),
+    items: [["sg", 1], ["sticker", 2]],
+    note: "Ship giờ hành chính giúp mình",
+  },
+  { ago: 1, socialName: "Linh Nguyễn", platform: "facebook", d: sgPickup, items: [["shirtM", 1]] },
+];
+
+// [món, nơi, số lượng, ghi chú]
+const STOCK = [
+  ["albumA", "concert", 3, "Mua ở quầy chính thức"],
+  ["albumB", "concert", 4],
+  ["pc", "concert", 4],
+  ["lightstick", "warehouse", 2, "Mua sẵn hôm thứ 6"],
+  ["mkRed", "concert", 3],
+  ["mkBlue", "concert", 1],
+  ["sticker", "warehouse", 5],
+  ["shirtM", "warehouse", 1],
+  ["poster", "warehouse", 4],
+  ["sg", "warehouse", 1],
+];
+// [món, chuyển từ, số lượng]
+const TRANSFERS = [["lightstick", "warehouse", 1]];
 
 // ---------- Chạy ----------
 await call("POST", "/api/auth/login", { password: PASSWORD });
-const existing = await call("GET", "/api/products");
-if ((Array.isArray(existing) ? existing.length : 0) > 0 && !FORCE) {
-  console.error("Database đã có sản phẩm. Thêm --force để vẫn tạo thêm dữ liệu mẫu (có thể bị trùng tên khách).");
+const existing = await call("GET", "/api/campaigns");
+if (existing.length > 0 && !FORCE) {
+  console.error("Database đã có dữ liệu. Thêm --force để vẫn tạo thêm dữ liệu mẫu (có thể bị trùng tên khách).");
   process.exit(1);
 }
 
 await call("PUT", "/api/settings", SETTINGS);
-console.log("✓ Cài đặt: phí cam 5.000đ/món");
+console.log("✓ Cài đặt: phí cam 5.000đ/món, tài khoản ngân hàng");
 
-const productIds = {};
-for (const [key, name, collection, variant, price, hue, shape, isActive = true] of PRODUCTS) {
-  let imageKey = null;
-  if (hue !== null) {
-    const fd = new FormData();
-    fd.append("file", new Blob([productImage(hue, shape)], { type: "image/png" }), `${key}.png`);
-    imageKey = (await call("POST", "/api/uploads", undefined, fd)).key;
-  }
-  productIds[key] = (await call("POST", "/api/products", { name, collection, variant, price, imageKey, isActive })).id;
+async function upload(name, hue, shape) {
+  const fd = new FormData();
+  fd.append("file", new Blob([productImage(hue, shape)], { type: "image/png" }), `${name}.png`);
+  return (await call("POST", "/api/uploads", undefined, fd)).key;
 }
-console.log(`✓ ${PRODUCTS.length} sản phẩm`);
+
+async function createProducts(campaignId, list, ids) {
+  for (const [key, name, collection, variant, price, hue, shape, isActive = true] of list) {
+    const imageKey = hue === null ? null : await upload(key, hue, shape);
+    ids[key] = (await call("POST", "/api/products", { campaignId, name, collection, variant, price, imageKey, isActive })).id;
+  }
+}
+
+const oldCampaign = await call("POST", "/api/campaigns", {
+  name: "Fanmeeting Sài Gòn 9/2026",
+  isOpen: false,
+  pickupNote: "Sảnh B nhà thi đấu Phú Thọ",
+  pickupTimeNote: "15:00 đến 18:00",
+});
+const oldIds = {};
+await createProducts(oldCampaign.id, OLD_PRODUCTS, oldIds);
+
+const campaign = await call("POST", "/api/campaigns", {
+  name: "Concert Hà Nội 22/11",
+  isOpen: true,
+  copyFromCampaignId: oldCampaign.id,
+  pickupNote: "Cổng số 3 sân Mỹ Đình, bạn mặc áo cam cầm bảng tên shop",
+  pickupTimeNote: "13:00 đến 18:30 ngày 22/11",
+  pickupImageKey: await upload("pickup", 25, "circle"),
+  pickupLat: 21.0206,
+  pickupLng: 105.764,
+});
+// Món sao chép sang đợt mới có id mới: khớp theo tên + biến thể
+const ids = {};
+const copied = await call("GET", `/api/products?campaignId=${campaign.id}`);
+for (const [key, name, , variant] of OLD_PRODUCTS) ids[key] = copied.find((p) => p.name === name && p.variant === variant).id;
+await createProducts(campaign.id, NEW_PRODUCTS, ids);
+console.log(`✓ 2 đợt bán: "${oldCampaign.name}" (đã đóng), "${campaign.name}" (đang nhận đơn, ${OLD_PRODUCTS.length + NEW_PRODUCTS.length} món)`);
 
 const customerIds = {};
 for (const [key, socialName, platform, note] of CUSTOMERS) {
@@ -175,41 +253,79 @@ console.log(`✓ ${CUSTOMERS.length} khách hàng`);
 
 const now = Date.now();
 const sql = [];
-for (const o of ORDERS) {
-  const fee = o.fee ?? { feeMode: SETTINGS.feeMode, feeRate: SETTINGS.feeRate };
-  const lines = o.items.map(([p, quantity]) => ({ productId: productIds[p], quantity }));
-  let order = await call("POST", "/api/orders", { customerId: customerIds[o.c], items: lines, noteInternal: o.note ?? null, ...fee });
-  const offsets = [0];
-  for (const [at, change] of o.steps) {
-    if (change.add) {
-      const items = [
-        ...order.items.map((i) => ({ itemId: i.id, productId: i.productId, quantity: i.quantity })),
-        ...change.add.map(([p, quantity]) => ({ productId: productIds[p], quantity })),
-      ];
-      order = (await call("PUT", `/api/orders/${order.id}`, { items, noteInternal: order.noteInternal, feeMode: order.feeMode, feeRate: order.feeRate })).order;
-    } else {
-      order = await call("PATCH", `/api/orders/${order.id}/state`, change);
-    }
-    offsets.push(Math.round(at * HOUR));
-  }
 
-  // Lùi thời gian: mỗi lần gọi API ở trên có 1 mốc thời gian riêng (thứ tự k) → đổi thành created + offsets[k]
-  const id = order.id;
-  const t = Math.round(now - o.ago * HOUR);
+/** Lùi thời gian: mỗi lần gọi API có 1 mốc thời gian riêng (thứ tự k) → đổi thành lúc tạo + offsets[k]. */
+function backdate(id, ago, offsets) {
+  const t = Math.round(now - ago * HOUR);
   const arr = `'${JSON.stringify(offsets)}'`;
   const at = (col) =>
     `${t} + json_extract(${arr}, '$[' || (select count(distinct e.created_at) from order_events e where e.order_id = ${id} and e.created_at < ${col}) || ']')`;
   const opt = (col) => `${col} = case when ${col} is null then null else ${at(col)} end`;
   sql.push(
-    `update orders set created_at = ${t}, updated_at = ${at("updated_at")}, ${["ready_at", "delivered_at", "paid_at", "cancelled_at"].map(opt).join(", ")} where id = ${id};`,
+    `update orders set created_at = ${t}, updated_at = ${at("updated_at")}, ${["confirmed_at", "ready_at", "delivered_at", "paid_at", "cancelled_at"].map(opt).join(", ")} where id = ${id};`,
     `update order_items set added_at = ${at("order_items.added_at")} where order_id = ${id};`,
     `update order_events set created_at = m.nt from (select id, ${t} + json_extract(${arr}, '$[' || (dense_rank() over (order by created_at) - 1) || ']') as nt from order_events where order_id = ${id}) m where order_events.id = m.id;`,
   );
 }
-console.log(`✓ ${ORDERS.length} đơn hàng`);
+
+async function runSteps(order, steps, productIds) {
+  const offsets = [0];
+  for (const [at, change] of steps) {
+    if (change.add) {
+      const items = [
+        ...order.items.map((i) => ({ itemId: i.id, productId: i.productId, quantity: i.quantity })),
+        ...change.add.map(([p, quantity]) => ({ productId: productIds[p], quantity })),
+      ];
+      const { customerId, noteInternal, feeMode, feeRate, fulfillment, recipientName, recipientPhone, recipientAddress, shippingFee } = order;
+      const input = { customerId, items, noteInternal, feeMode, feeRate, fulfillment, recipientName, recipientPhone, recipientAddress, shippingFee };
+      order = (await call("PUT", `/api/orders/${order.id}`, input)).order;
+    } else {
+      order = await call("PATCH", `/api/orders/${order.id}/state`, change);
+    }
+    offsets.push(Math.round(at * HOUR));
+  }
+  return { order, offsets };
+}
+
+async function createOrders(campaignId, productIds, list) {
+  for (const o of list) {
+    const fee = o.fee ?? { feeMode: SETTINGS.feeMode, feeRate: SETTINGS.feeRate };
+    const items = o.items.map(([p, quantity]) => ({ productId: productIds[p], quantity }));
+    const created = await call("POST", "/api/orders", { campaignId, customerId: customerIds[o.c], items, noteInternal: o.note ?? null, ...fee, ...o.d });
+    const { order, offsets } = await runSteps(created, o.steps, productIds);
+    backdate(order.id, o.ago, offsets);
+  }
+}
+
+await createOrders(oldCampaign.id, oldIds, OLD_ORDERS);
+await createOrders(campaign.id, ids, NEW_ORDERS);
+console.log(`✓ ${OLD_ORDERS.length + NEW_ORDERS.length} đơn shop tạo`);
+
+for (const o of PUBLIC_ORDERS) {
+  const { code } = await call("POST", "/api/public/orders", {
+    campaignId: campaign.id,
+    socialName: o.socialName,
+    platform: o.platform,
+    items: o.items.map(([p, quantity]) => ({ productId: ids[p], quantity })),
+    customerNote: o.note ?? null,
+    ...o.d,
+  });
+  const [summary] = await call("GET", `/api/orders?campaignId=${campaign.id}&tab=all&q=${code}`);
+  const { offsets } = await runSteps({ id: summary.id }, o.confirm ? [[o.confirm, { status: "preparing" }]] : [], ids);
+  backdate(summary.id, o.ago, offsets);
+}
+console.log(`✓ ${PUBLIC_ORDERS.length} đơn khách tự đặt (${PUBLIC_ORDERS.filter((o) => !o.confirm).length} đơn chờ xác nhận)`);
+
+for (const [p, location, quantity, note] of STOCK) {
+  await call("POST", "/api/stock/moves", { campaignId: campaign.id, productId: ids[p], location, quantity, note: note ?? null });
+}
+for (const [p, from, quantity] of TRANSFERS) {
+  await call("POST", "/api/stock/transfer", { campaignId: campaign.id, productId: ids[p], from, quantity });
+}
+console.log(`✓ Nhập hàng ở kho và tại concert (${STOCK.length} lần nhập, ${TRANSFERS.length} lần chuyển)`);
 
 const file = join(mkdtempSync(join(tmpdir(), "seed-")), "backdate.sql");
 writeFileSync(file, sql.join("\n"));
 execFileSync("npx", ["wrangler", "d1", "execute", "atvncg-db", "--local", "--file", file], { stdio: "ignore", shell: true });
-console.log("✓ Đã lùi thời gian các đơn về 9 ngày gần đây");
-console.log(`\nXong! Mở ${BASE}/admin (mật khẩu ${PASSWORD}) hoặc tra cứu khách tại ${BASE}/?name=Linh%20Nguyễn`);
+console.log("✓ Đã lùi thời gian các đơn về những ngày trước");
+console.log(`\nXong! Trang khách: ${BASE}  Trang shop: ${BASE}/admin (mật khẩu ${PASSWORD})`);

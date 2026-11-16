@@ -1,9 +1,9 @@
-import { CheckIcon, PackageIcon } from "lucide-react";
-import { METHOD_LABEL, type OrderStatus, PAYMENT_LABEL, STATUS_SHORT } from "@shared/constants";
+import { CheckIcon, PackageIcon, StoreIcon, TruckIcon, TicketIcon } from "lucide-react";
+import { FULFILLMENT_LABEL, type Fulfillment, METHOD_LABEL, ORDER_STATUSES, type OrderStatus, PAYMENT_LABEL, STATUS_SHORT } from "@shared/constants";
 import type { OrderSummary } from "@shared/types";
 import { Badge } from "@/components/ui/badge";
 import { imageUrl } from "@/lib/api";
-import { formatVnd } from "@/lib/format";
+import { formatTime, formatVnd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function StatusBadge({ order }: { order: Pick<OrderSummary, "status" | "cancelledAt"> }) {
@@ -16,7 +16,7 @@ export function PaymentBadge({ order }: { order: Pick<OrderSummary, "paymentStat
     return (
       <Badge variant="paid">
         {PAYMENT_LABEL.paid}
-        {order.paymentMethod ? ` · ${METHOD_LABEL[order.paymentMethod]}` : ""}
+        {order.paymentMethod ? ` (${METHOD_LABEL[order.paymentMethod]})` : ""}
       </Badge>
     );
   }
@@ -26,35 +26,43 @@ export function PaymentBadge({ order }: { order: Pick<OrderSummary, "paymentStat
   return <Badge variant="unpaid">{PAYMENT_LABEL.unpaid}</Badge>;
 }
 
-const STEPS: { key: OrderStatus; label: string }[] = [
-  { key: "preparing", label: "Đang soạn" },
-  { key: "ready", label: "Có thể nhận" },
-  { key: "delivered", label: "Đã giao" },
-];
+const FULFILLMENT_ICON: Record<Fulfillment, typeof TicketIcon> = { concert: TicketIcon, sg_pickup: StoreIcon, sg_ship: TruckIcon };
 
-export function StatusStepper({ status, cancelled }: { status: OrderStatus; cancelled?: boolean }) {
-  const current = STEPS.findIndex((s) => s.key === status);
+export function FulfillmentBadge({ fulfillment }: { fulfillment: Fulfillment }) {
+  const Icon = FULFILLMENT_ICON[fulfillment];
+  return (
+    <Badge variant="place">
+      <Icon /> {FULFILLMENT_LABEL[fulfillment]}
+    </Badge>
+  );
+}
+
+type StepTimes = Partial<Record<OrderStatus, number | null>>;
+
+/** Tiến độ 4 bước; truyền `times` để hiện giờ của từng bước đã qua. */
+export function StatusStepper({ status, cancelled, times }: { status: OrderStatus; cancelled?: boolean; times?: StepTimes }) {
+  const current = ORDER_STATUSES.indexOf(status);
   return (
     <ol className={cn("flex items-start", cancelled && "opacity-40 grayscale")}>
-      {STEPS.map((step, i) => {
+      {ORDER_STATUSES.map((step, i) => {
         const done = i < current || (i === current && status === "delivered");
         const active = i === current;
+        const time = times?.[step];
         return (
-          <li key={step.key} className="relative flex flex-1 flex-col items-center gap-1.5 text-center">
-            {i > 0 && (
-              <span className={cn("absolute top-3.5 right-1/2 h-0.5 w-full -translate-y-1/2", i <= current ? "bg-primary" : "bg-border")} />
-            )}
+          <li key={step} className="relative flex flex-1 flex-col items-center gap-1 text-center">
+            {i > 0 && <span className={cn("absolute top-4 right-1/2 h-1 w-full -translate-y-1/2 rounded-full", i <= current ? "bg-primary" : "bg-border")} />}
             <span
               className={cn(
-                "relative z-10 flex size-7 items-center justify-center rounded-full border-2 text-xs font-semibold",
+                "relative z-10 flex size-8 items-center justify-center rounded-full border-2 font-display text-sm font-bold",
                 done && "border-primary bg-primary text-primary-foreground",
-                active && !done && "border-primary bg-card text-primary ring-4 ring-primary/15",
+                active && !done && "border-primary bg-pink text-primary",
                 !done && !active && "border-border bg-card text-muted-foreground",
               )}
             >
-              {done ? <CheckIcon className="size-4" /> : i + 1}
+              {done ? <CheckIcon className="size-4" strokeWidth={3} /> : i + 1}
             </span>
-            <span className={cn("text-xs", active ? "font-semibold text-foreground" : "text-muted-foreground")}>{step.label}</span>
+            <span className={cn("px-0.5 text-[11px] leading-tight", active ? "font-semibold text-foreground" : "text-muted-foreground")}>{STATUS_SHORT[step]}</span>
+            {time && (i <= current || done) && <span className="text-[10px] leading-tight text-muted-foreground">{formatTime(time)}</span>}
           </li>
         );
       })}
@@ -64,10 +72,10 @@ export function StatusStepper({ status, cancelled }: { status: OrderStatus; canc
 
 export function ProductImage({ imageKey, name, className }: { imageKey: string | null; name: string; className?: string }) {
   const src = imageUrl(imageKey);
-  if (src) return <img src={src} alt={name} loading="lazy" className={cn("rounded-lg bg-muted object-cover", className)} />;
+  if (src) return <img src={src} alt={name} loading="lazy" className={cn("rounded-xl bg-muted object-cover", className)} />;
   return (
-    <div className={cn("flex items-center justify-center rounded-lg bg-accent text-accent-foreground", className)}>
-      <PackageIcon className="size-1/3 opacity-60" />
+    <div className={cn("flex items-center justify-center rounded-xl bg-lavender text-info", className)}>
+      <PackageIcon className="size-1/3 opacity-70" />
     </div>
   );
 }

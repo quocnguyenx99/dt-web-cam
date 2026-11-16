@@ -4,6 +4,8 @@ import {
   BusinessError,
   describeItemChanges,
   evaluateItemUpdate,
+  maskAddress,
+  maskPhone,
   type ItemRow,
   type OrderState,
   type ProductRef,
@@ -26,6 +28,7 @@ const baseState: OrderState = {
   paymentMethod: null,
   paidAmount: 0,
   total: 100000,
+  confirmedAt: 1,
   readyAt: null,
   deliveredAt: null,
   paidAt: null,
@@ -131,6 +134,34 @@ describe("applyStateChange", () => {
     expect(() => applyStateChange(cancelled, { status: "ready" }, 1)).toThrow(BusinessError);
     const r = applyStateChange(cancelled, { cancelled: false, status: "ready" }, 60);
     expect(r.patch).toMatchObject({ cancelledAt: null, status: "ready" });
+  });
+});
+
+describe("xác nhận đơn khách tự đặt", () => {
+  const pending = { ...baseState, status: "pending" as const, confirmedAt: null };
+  it("xác nhận ghi mốc confirmedAt, hoàn tác về chờ xác nhận thì bỏ mốc", () => {
+    const a = applyStateChange(pending, { status: "preparing" }, 42);
+    expect(a.patch).toMatchObject({ status: "preparing", confirmedAt: 42 });
+    const b = applyStateChange({ ...pending, ...a.patch }, { status: "pending" }, 50);
+    expect(b.patch).toMatchObject({ status: "pending", confirmedAt: null, readyAt: null });
+  });
+  it("đổi trạng thái sau đó giữ nguyên mốc xác nhận ban đầu", () => {
+    const r = applyStateChange({ ...baseState, confirmedAt: 7 }, { status: "ready" }, 99);
+    expect(r.patch.confirmedAt).toBe(7);
+  });
+  it("từ chối = huỷ đơn chờ xác nhận", () => {
+    expect(applyStateChange(pending, { cancelled: true }, 5).patch).toMatchObject({ cancelledAt: 5 });
+  });
+});
+
+describe("che thông tin trên bill công khai", () => {
+  it("SĐT chỉ hiện 2 số đầu và 2 số cuối", () => {
+    expect(maskPhone("0901 234 582")).toBe("09******82");
+    expect(maskPhone(null)).toBeNull();
+  });
+  it("địa chỉ chỉ giữ quận/thành phố", () => {
+    expect(maskAddress("12 Lê Lợi, P. Bến Nghé, Q.1, TP.HCM")).toBe("***, Q.1, TP.HCM");
+    expect(maskAddress("nhà riêng")).toBe("***");
   });
 });
 

@@ -11,8 +11,8 @@ import { useProducts } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /** Lưới sản phẩm: chạm để thêm 1 vào giỏ. Lọc theo Bộ/Concept và tìm theo tên. */
-export function ProductPicker({ quantities, onAdd }: { quantities: Map<number, number>; onAdd: (p: Product) => void }) {
-  const { data, isPending } = useProducts();
+export function ProductPicker({ campaignId, quantities, onAdd }: { campaignId: number; quantities: Map<number, number>; onAdd: (p: Product) => void }) {
+  const { data, isPending } = useProducts(campaignId);
   const [search, setSearch] = useState("");
   const [collection, setCollection] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);

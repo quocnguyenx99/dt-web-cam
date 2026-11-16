@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FEE_MODE_LABEL, FEE_MODES, type FeeMode } from "@shared/constants";
 import { DEFAULT_SETTINGS, type Settings } from "@shared/schemas";
+import { BANKS } from "@shared/vietqr";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
@@ -36,7 +37,7 @@ export default function SettingsPage() {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <h1 className="text-lg font-bold">Cài đặt</h1>
+      <h1 className="text-xl font-bold">Cài đặt</h1>
 
       <Card className="flex flex-col gap-4 p-4">
         <p className="font-semibold">Cửa hàng</p>
@@ -53,7 +54,7 @@ export default function SettingsPage() {
             value={form.contactUrl ?? ""}
             onChange={(e) => set("contactUrl", e.target.value || null)}
           />
-          <p className="text-xs text-muted-foreground">Khách bấm nút "Nhắn tin cho shop" khi đơn đã soạn xong.</p>
+          <p className="text-xs text-muted-foreground">Khách bấm nút "Nhắn tin cho shop" trên bill và trang tra cứu.</p>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="contact-note">Lời nhắn khi đơn sẵn sàng</Label>
@@ -93,6 +94,52 @@ export default function SettingsPage() {
               onChange={(e) => set("feeRate", Math.max(0, Math.floor(Number(e.target.value) || 0)))}
             />
           </div>
+        </div>
+      </Card>
+
+      <Card className="flex flex-col gap-4 p-4">
+        <p className="font-semibold">Chuyển khoản</p>
+        <p className="-mt-2 text-xs text-muted-foreground">Hiện trên bill kèm mã QR có sẵn số tiền và nội dung "DON + số đơn". Để trống nếu chỉ nhận tiền mặt.</p>
+        <div className="grid gap-1.5">
+          <Label htmlFor="bank">Ngân hàng</Label>
+          <NativeSelect
+            id="bank"
+            value={form.bankBin ?? ""}
+            onChange={(e) => {
+              const bank = BANKS.find((b) => b.bin === e.target.value);
+              setForm((f) => ({ ...f, bankBin: bank?.bin ?? null, bankName: bank?.name ?? null }));
+            }}
+          >
+            <option value="">Chưa chọn</option>
+            {BANKS.map((b) => (
+              <option key={b.bin} value={b.bin}>
+                {b.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="bank-account">Số tài khoản</Label>
+          <Input
+            id="bank-account"
+            inputMode="numeric"
+            autoComplete="off"
+            spellCheck={false}
+            value={form.bankAccount ?? ""}
+            onChange={(e) => set("bankAccount", e.target.value.replace(/\s/g, "") || null)}
+            maxLength={30}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="bank-name">Tên chủ tài khoản</Label>
+          <Input
+            id="bank-name"
+            autoComplete="off"
+            placeholder="NGUYEN VAN A"
+            value={form.bankAccountName ?? ""}
+            onChange={(e) => set("bankAccountName", e.target.value.toUpperCase() || null)}
+            maxLength={80}
+          />
         </div>
       </Card>
 

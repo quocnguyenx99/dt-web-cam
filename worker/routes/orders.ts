@@ -1,20 +1,28 @@
 import { and, asc, count, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Hono } from "hono";
-import { ORDER_STATUSES, type OrderStatus } from "../../shared/constants";
+import { FULFILLMENT_LABEL, ORDER_STATUSES, type OrderStatus } from "../../shared/constants";
 import { normalizeName } from "../../shared/normalize";
 import { calcTotals } from "../../shared/pricing";
 import { createOrderSchema, orderStateSchema, splitOrderSchema, updateOrderSchema } from "../../shared/schemas";
 import type { UpdateOrderResult } from "../../shared/types";
 import { customers, orderEvents, orderItems, orders, products } from "../db/schema";
-import { containsText, type DB, findOrderDetail, findOrderSummaries } from "../lib/db";
+import {
+  containsText,
+  type DB,
+  eventRows,
+  findCampaign,
+  findOrderDetail,
+  findOrderSummaries,
+  insertOrderWithNumber,
+  itemInsertValues,
+} from "../lib/db";
 import {
   applyStateChange,
   BusinessError,
   describeItemChanges,
   type EventDraft,
   evaluateItemUpdate,
-  generateOrderCode,
   type ItemRow,
   type ProductRef,
   resolveItems,
@@ -24,9 +32,11 @@ import type { AppEnv } from "../types";
 
 type Tab = OrderStatus | "cancelled" | "all";
 
-async function loadProducts(db: DB, ids: number[]): Promise<Map<number, ProductRef>> {
+/** Món phải thuộc đúng đợt của đơn. */
+async function loadProducts(db: DB, ids: number[], campaignId: number): Promise<Map<number, ProductRef>> {
   if (!ids.length) return new Map();
   const rows = await db.select().from(products).where(inArray(products.id, ids));
+  if (rows.some((p) => p.campaignId !== campaignId)) throw new BusinessError("Có món không thuộc đợt của đơn này", 400);
   return new Map(rows.map((p) => [p.id, p]));
 }
 
@@ -52,69 +62,65 @@ async function loadItemRows(db: DB, orderId: number): Promise<ItemRow[]> {
     .orderBy(asc(orderItems.id));
 }
 
-function eventRows(orderId: number, actor: string | null, drafts: EventDraft[], now: number) {
-  return drafts.map((d) => ({ orderId, actor, createdAt: now, ...d }));
+function campaignFilter(raw: string | undefined): SQL | undefined {
+  const id = parseId(raw ?? "");
+  return id ? eq(orders.campaignId, id) : undefined;
 }
 
-/** Tạo đơn, thử lại khi trùng mã đơn (rất hiếm). */
-async function insertOrderWithCode(db: DB, values: Omit<typeof orders.$inferInsert, "code">) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      return await db
-        .insert(orders)
-        .values({ ...values, code: generateOrderCode() })
-        .returning()
-        .get();
-    } catch (err) {
-      if (!String(err).includes("UNIQUE")) throw err;
-    }
-  }
-  throw new Error("Không tạo được mã đơn");
-}
-
-function itemInsertValues(orderId: number, items: ItemRow[]) {
-  return items.map((i) => ({
-    orderId,
-    productId: i.productId,
-    name: i.name,
-    imageKey: i.imageKey,
-    unitPrice: i.unitPrice,
-    quantity: i.quantity,
-    lineTotal: i.unitPrice * i.quantity,
-    addedAt: i.addedAt,
-  }));
+/** Bỏ thông tin ship khi không phải đơn ship. */
+function deliveryValues(input: { fulfillment: string; recipientName: string | null; recipientPhone: string | null; recipientAddress: string | null }) {
+  const ship = input.fulfillment === "sg_ship";
+  return {
+    recipientName: ship ? input.recipientName : null,
+    recipientPhone: ship ? input.recipientPhone : null,
+    recipientAddress: ship ? input.recipientAddress : null,
+  };
 }
 
 export const orderRoutes = new Hono<AppEnv>()
   .get("/", async (c) => {
     const tab = (c.req.query("tab") ?? "all") as Tab;
-    const conditions: (SQL | undefined)[] = [];
+    const conditions: (SQL | undefined)[] = [campaignFilter(c.req.query("campaignId"))];
     if (tab === "cancelled") conditions.push(isNotNull(orders.cancelledAt));
     else {
       conditions.push(isNull(orders.cancelledAt));
       if ((ORDER_STATUSES as readonly string[]).includes(tab)) conditions.push(eq(orders.status, tab as OrderStatus));
     }
     if (c.req.query("unpaid") === "1") conditions.push(eq(orders.paymentStatus, "unpaid"));
-    const q = normalizeName(c.req.query("q") ?? "");
-    if (q) conditions.push(sql`(${containsText(customers.nameNormalized, q)} or ${orders.code} = ${q.toUpperCase()})`);
+    const where = c.req.query("where");
+    if (where === "concert") conditions.push(eq(orders.fulfillment, "concert"));
+    if (where === "sg") conditions.push(inArray(orders.fulfillment, ["sg_pickup", "sg_ship"]));
+    const q = normalizeName(c.req.query("q") ?? "").replace(/^#/, "");
+    if (q) {
+      const code = /^\d+$/.test(q) ? Number(q) : null;
+      conditions.push(code ? sql`(${containsText(customers.nameNormalized, q)} or ${orders.code} = ${code})` : containsText(customers.nameNormalized, q));
+    }
     const customerId = parseId(c.req.query("customerId") ?? "");
     if (customerId) conditions.push(eq(orders.customerId, customerId));
 
-    // Đơn đang chờ xử lý: cũ nhất lên đầu (soạn theo thứ tự). Còn lại: mới nhất lên đầu.
-    const direction = tab === "preparing" || tab === "ready" ? "asc" : "desc";
-    return c.json(await findOrderSummaries(c.var.db, and(...conditions), direction, 300));
+    // Đơn đang chờ xử lý: cũ nhất lên đầu (xử lý theo thứ tự). Còn lại: mới nhất lên đầu.
+    const direction = tab === "pending" || tab === "preparing" || tab === "ready" ? "asc" : "desc";
+    return c.json(await findOrderSummaries(c.var.db, and(...conditions), direction, 500));
   })
   .get("/counts", async (c) => {
     const db = c.var.db;
+    const scope = campaignFilter(c.req.query("campaignId"));
     const [byStatus, cancelled, unpaid] = await Promise.all([
-      db.select({ status: orders.status, n: count() }).from(orders).where(isNull(orders.cancelledAt)).groupBy(orders.status),
-      db.select({ n: count() }).from(orders).where(isNotNull(orders.cancelledAt)),
+      db
+        .select({ status: orders.status, n: count() })
+        .from(orders)
+        .where(and(scope, isNull(orders.cancelledAt)))
+        .groupBy(orders.status),
       db
         .select({ n: count() })
         .from(orders)
-        .where(and(isNull(orders.cancelledAt), eq(orders.paymentStatus, "unpaid"))),
+        .where(and(scope, isNotNull(orders.cancelledAt))),
+      db
+        .select({ n: count() })
+        .from(orders)
+        .where(and(scope, isNull(orders.cancelledAt), eq(orders.paymentStatus, "unpaid"))),
     ]);
-    const result = { preparing: 0, ready: 0, delivered: 0, cancelled: cancelled[0].n, unpaid: unpaid[0].n };
+    const result = { pending: 0, preparing: 0, ready: 0, delivered: 0, cancelled: cancelled[0].n, unpaid: unpaid[0].n };
     for (const r of byStatus) result[r.status] = r.n;
     return c.json(result);
   })
@@ -127,13 +133,18 @@ export const orderRoutes = new Hono<AppEnv>()
   .post("/", validate("json", createOrderSchema), async (c) => {
     const input = c.req.valid("json");
     const db = c.var.db;
-    const customer = await db.select({ id: customers.id }).from(customers).where(eq(customers.id, input.customerId)).get();
+    const [customer, campaign] = await Promise.all([
+      db.select({ id: customers.id }).from(customers).where(eq(customers.id, input.customerId)).get(),
+      findCampaign(db, input.campaignId),
+    ]);
     if (!customer) throw new BusinessError("Không tìm thấy khách hàng", 404);
+    if (!campaign) throw new BusinessError("Không tìm thấy đợt bán", 404);
 
     const now = Date.now();
     const productMap = await loadProducts(
       db,
       input.items.map((l) => l.productId),
+      campaign.id,
     );
     const { items } = resolveItems(
       [],
@@ -141,9 +152,16 @@ export const orderRoutes = new Hono<AppEnv>()
       productMap,
       now,
     );
-    const totals = calcTotals(items, input.feeMode, input.feeRate);
-    const order = await insertOrderWithCode(db, {
+    const totals = calcTotals(items, input.feeMode, input.feeRate, input.shippingFee);
+    // Đơn admin tạo từ inbox coi như đã xác nhận
+    const order = await insertOrderWithNumber(db, {
+      campaignId: campaign.id,
       customerId: input.customerId,
+      source: "admin",
+      status: "preparing",
+      fulfillment: input.fulfillment,
+      ...deliveryValues(input),
+      shippingFee: input.shippingFee,
       feeMode: input.feeMode,
       feeRate: input.feeRate,
       feeAmount: totals.feeAmount,
@@ -151,6 +169,7 @@ export const orderRoutes = new Hono<AppEnv>()
       total: totals.total,
       noteInternal: input.noteInternal,
       createdAt: now,
+      confirmedAt: now,
       updatedAt: now,
     });
     await db.batch([
@@ -166,16 +185,41 @@ export const orderRoutes = new Hono<AppEnv>()
     const existing = await loadItemRows(db, order.id);
     const now = Date.now();
 
+    let newCustomer: { id: number; socialName: string } | undefined;
+    if (input.customerId !== order.customerId) {
+      newCustomer = await db
+        .select({ id: customers.id, socialName: customers.socialName })
+        .from(customers)
+        .where(eq(customers.id, input.customerId))
+        .get();
+      if (!newCustomer) throw new BusinessError("Không tìm thấy khách hàng", 404);
+    }
+
     const productMap = await loadProducts(
       db,
       input.items.filter((l) => !l.itemId).map((l) => l.productId),
+      order.campaignId,
     );
     const { items, removedIds, addedQuantity } = resolveItems(existing, input.items, productMap, now);
-    const outcome = evaluateItemUpdate(order, items, addedQuantity, input.feeMode, input.feeRate);
+    const outcome = evaluateItemUpdate(order, items, addedQuantity, input.feeMode, input.feeRate, input.shippingFee);
+    const delivery = deliveryValues(input);
 
     const events: EventDraft[] = [];
+    if (newCustomer) {
+      const before = await db.select({ socialName: customers.socialName }).from(customers).where(eq(customers.id, order.customerId)).get();
+      events.push({ action: "customer", fromValue: before?.socialName ?? null, toValue: newCustomer.socialName });
+    }
     const itemChanges = describeItemChanges(existing, items);
     if (itemChanges) events.push({ action: "items", fromValue: null, toValue: itemChanges });
+    if (input.fulfillment !== order.fulfillment) events.push({ action: "fulfillment", fromValue: order.fulfillment, toValue: input.fulfillment });
+    const shipChanged =
+      delivery.recipientName !== order.recipientName ||
+      delivery.recipientPhone !== order.recipientPhone ||
+      delivery.recipientAddress !== order.recipientAddress;
+    if (shipChanged && input.fulfillment === "sg_ship") events.push({ action: "ship_info", fromValue: null, toValue: FULFILLMENT_LABEL.sg_ship });
+    if (input.shippingFee !== order.shippingFee) {
+      events.push({ action: "shipping_fee", fromValue: order.shippingFee?.toString() ?? null, toValue: input.shippingFee?.toString() ?? null });
+    }
     if (input.feeMode !== order.feeMode || input.feeRate !== order.feeRate) {
       events.push({ action: "fee", fromValue: `${order.feeMode}:${order.feeRate}`, toValue: `${input.feeMode}:${input.feeRate}` });
     }
@@ -205,6 +249,10 @@ export const orderRoutes = new Hono<AppEnv>()
       db
         .update(orders)
         .set({
+          customerId: input.customerId,
+          fulfillment: input.fulfillment,
+          ...delivery,
+          shippingFee: input.shippingFee,
           feeMode: input.feeMode,
           feeRate: input.feeRate,
           feeAmount: outcome.feeAmount,
@@ -257,16 +305,25 @@ export const orderRoutes = new Hono<AppEnv>()
     if (!staying.length) throw new BusinessError("Phải giữ lại ít nhất 1 món trong đơn gốc", 400);
 
     const now = Date.now();
-    const keepTotals = calcTotals(staying, order.feeMode, order.feeRate);
+    // Phí ship (nếu có) giữ ở đơn gốc
+    const keepTotals = calcTotals(staying, order.feeMode, order.feeRate, order.shippingFee);
     const newTotals = calcTotals(moving, order.feeMode, order.feeRate);
-    const created = await insertOrderWithCode(db, {
+    const created = await insertOrderWithNumber(db, {
+      campaignId: order.campaignId,
       customerId: order.customerId,
+      source: order.source,
+      status: order.status === "pending" ? "pending" : "preparing",
+      fulfillment: order.fulfillment,
+      recipientName: order.recipientName,
+      recipientPhone: order.recipientPhone,
+      recipientAddress: order.recipientAddress,
       feeMode: order.feeMode,
       feeRate: order.feeRate,
       feeAmount: newTotals.feeAmount,
       subtotal: newTotals.subtotal,
       total: newTotals.total,
       createdAt: now,
+      confirmedAt: order.status === "pending" ? null : now,
       updatedAt: now,
     });
     const movedText = moving.map((i) => `${i.name} ×${i.quantity}`).join("; ");
@@ -281,7 +338,7 @@ export const orderRoutes = new Hono<AppEnv>()
         .where(eq(orders.id, order.id)),
       db.insert(orderEvents).values([
         ...eventRows(order.id, c.var.actor, [{ action: "split_out", fromValue: null, toValue: `${created.code}: ${movedText}` }], now),
-        ...eventRows(created.id, c.var.actor, [{ action: "split_in", fromValue: order.code, toValue: movedText }], now),
+        ...eventRows(created.id, c.var.actor, [{ action: "split_in", fromValue: String(order.code), toValue: movedText }], now),
       ]),
     ]);
     return c.json({ original: await findOrderDetail(db, order.id), created: await findOrderDetail(db, created.id) }, 201);

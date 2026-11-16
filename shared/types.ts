@@ -1,7 +1,37 @@
-import type { FeeMode, OrderStatus, PaymentMethod, PaymentStatus, Platform } from "./constants";
+import type {
+  FeeMode,
+  Fulfillment,
+  OrderSource,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  Platform,
+  StockKind,
+  StockLocation,
+} from "./constants";
+
+export interface Campaign {
+  id: number;
+  name: string;
+  isOpen: boolean;
+  pickupNote: string | null;
+  pickupTimeNote: string | null;
+  pickupImageKey: string | null;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  pickupMapsUrl: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CampaignWithCounts extends Campaign {
+  productCount: number;
+  orderCount: number;
+}
 
 export interface Product {
   id: number;
+  campaignId: number;
   name: string;
   collection: string | null;
   variant: string | null;
@@ -33,11 +63,21 @@ export interface OrderItem {
 
 export interface OrderSummary {
   id: number;
-  code: string;
+  /** Số đơn hiển thị (#27) */
+  code: number;
+  accessKey: string;
+  campaignId: number;
   customerId: number;
   socialName: string;
+  source: OrderSource;
   status: OrderStatus;
   cancelledAt: number | null;
+  fulfillment: Fulfillment;
+  recipientName: string | null;
+  recipientPhone: string | null;
+  recipientAddress: string | null;
+  shippingFee: number | null;
+  customerNote: string | null;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod | null;
   paidAmount: number;
@@ -49,6 +89,7 @@ export interface OrderSummary {
   itemCount: number;
   noteInternal: string | null;
   createdAt: number;
+  confirmedAt: number | null;
   readyAt: number | null;
   deliveredAt: number | null;
   paidAt: number | null;
@@ -70,29 +111,35 @@ export interface OrderDetail extends OrderSummary {
   events: OrderEvent[];
 }
 
-export interface OrderWithItems extends OrderSummary {
-  items: OrderItem[];
-}
-
 export interface CustomerWithOpenOrders extends Customer {
   openOrders: OrderSummary[];
   orderCount: number;
 }
 
-/** Dữ liệu trang khách tra cứu – không có ghi chú nội bộ. */
+/** Dữ liệu trang khách xem – không có ghi chú nội bộ, SĐT/địa chỉ đã che bớt. */
 export interface PublicOrder {
-  code: string;
+  code: number;
+  campaignName: string;
+  socialName: string;
   status: OrderStatus;
   cancelled: boolean;
+  fulfillment: Fulfillment;
+  recipientName: string | null;
+  recipientPhoneMasked: string | null;
+  recipientAddressMasked: string | null;
+  customerNote: string | null;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod | null;
   paidAmount: number;
   feeAmount: number;
+  shippingFee: number | null;
   subtotal: number;
   total: number;
   createdAt: number;
+  confirmedAt: number | null;
   readyAt: number | null;
   deliveredAt: number | null;
+  cancelledAt: number | null;
   items: { name: string; imageKey: string | null; unitPrice: number; quantity: number; lineTotal: number }[];
 }
 
@@ -101,10 +148,89 @@ export interface PublicLookupResult {
   orders: PublicOrder[];
 }
 
+/** Kết quả khách đặt hàng: dùng để mở bill. */
+export interface PublicOrderCreated {
+  code: number;
+  accessKey: string;
+}
+
 export interface PublicShopInfo {
   shopName: string;
   contactUrl: string | null;
   contactNote: string | null;
+  bankBin: string | null;
+  bankName: string | null;
+  bankAccount: string | null;
+  bankAccountName: string | null;
+  feeMode: FeeMode;
+  feeRate: number;
+}
+
+export interface PublicCampaign {
+  id: number;
+  name: string;
+  isOpen: boolean;
+  pickupNote: string | null;
+  pickupTimeNote: string | null;
+  pickupImageKey: string | null;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  pickupMapsUrl: string | null;
+}
+
+export interface PublicProduct {
+  id: number;
+  name: string;
+  collection: string | null;
+  variant: string | null;
+  price: number;
+  imageKey: string | null;
+}
+
+export interface StockMove {
+  id: number;
+  productId: number;
+  location: StockLocation;
+  quantity: number;
+  kind: StockKind;
+  groupId: string | null;
+  note: string | null;
+  actor: string | null;
+  createdAt: number;
+}
+
+/** Số liệu 1 món tại 1 nơi. */
+export interface StockFigures {
+  /** SL trong đơn chờ xác nhận (chưa tính vào cần) */
+  pending: number;
+  /** SL trong đơn đã xác nhận, chưa huỷ (gồm đã giao) */
+  need: number;
+  /** Tổng đã nhập về nơi này */
+  bought: number;
+  /** Cần mua thêm = max(0, cần − đã mua) */
+  toBuy: number;
+  /** Dư = max(0, đã mua − cần) */
+  surplus: number;
+  delivered: number;
+  /** Còn phải trả = cần − đã giao */
+  remaining: number;
+}
+
+export interface StockRow {
+  productId: number;
+  name: string;
+  variant: string | null;
+  collection: string | null;
+  imageKey: string | null;
+  isActive: boolean;
+  byLocation: Record<StockLocation, StockFigures>;
+}
+
+export interface StockReport {
+  rows: StockRow[];
+  moves: StockMove[];
+  /** Đơn đã tiếp nhận mà hàng tại nơi đó đủ để soạn (theo thứ tự xác nhận) */
+  packableOrderIds: number[];
 }
 
 export interface Stats {
@@ -113,6 +239,7 @@ export interface Stats {
   cancelled: number;
   subtotal: number;
   feeAmount: number;
+  shippingFee: number;
   total: number;
   paidCash: number;
   paidTransfer: number;
@@ -122,7 +249,7 @@ export interface Stats {
 
 export interface UpdateOrderResult {
   order: OrderDetail;
-  /** đơn bị lùi từ "Đã soạn xong" về "Đang soạn" do thêm món */
+  /** đơn bị lùi từ "Đã đủ hàng" về "Đã tiếp nhận" do thêm món */
   revertedToPreparing: boolean;
   /** đơn đã thu tiền, tổng tăng → chuyển về Chưa thu; số tiền cần thu thêm */
   revertedToUnpaid: boolean;

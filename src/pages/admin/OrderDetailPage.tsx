@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, BanIcon, CopyIcon, PencilIcon, PlusIcon, ScissorsIcon, UserIcon } from "lucide-react";
+import { ArrowLeftIcon, BanIcon, CopyIcon, LinkIcon, PencilIcon, PlusIcon, ScissorsIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
@@ -6,6 +6,8 @@ import {
   ADDED_LATER_THRESHOLD_MS,
   FEE_MODE_LABEL,
   type FeeMode,
+  FULFILLMENT_LABEL,
+  type Fulfillment,
   METHOD_LABEL,
   type OrderStatus,
   type PaymentMethod,
@@ -14,7 +16,7 @@ import {
 } from "@shared/constants";
 import type { OrderDetail, OrderEvent } from "@shared/types";
 import { OrderQuickActions } from "@/components/order-actions";
-import { PaymentBadge, ProductImage, StatusBadge, StatusStepper } from "@/components/order-bits";
+import { FulfillmentBadge, PaymentBadge, ProductImage, StatusBadge, StatusStepper } from "@/components/order-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,7 +24,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { formatTime, formatVnd } from "@/lib/format";
-import { buildOrderMessage } from "@/lib/order-message";
+import { billLink, buildOrderMessage } from "@/lib/order-message";
 import { useChangeOrderState, useOrder, useSettings, useSplitOrder } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -38,12 +40,12 @@ export default function OrderDetailPage() {
   if (!order) return <p className="py-10 text-center text-muted-foreground">Không tìm thấy đơn hàng</p>;
 
   const isOpen = !order.cancelledAt && order.status !== "delivered";
-  const tag = `#${order.code} · ${order.socialName}`;
+  const tag = `#${order.code} ${order.socialName}`;
 
-  async function copyMessage() {
+  async function copy(text: string, done: string) {
     try {
-      await navigator.clipboard.writeText(buildOrderMessage(order!, settings.data?.shopName ?? ""));
-      toast.success("Đã copy tin nhắn – dán vào Messenger/Zalo cho khách");
+      await navigator.clipboard.writeText(text);
+      toast.success(done);
     } catch {
       toast.error("Trình duyệt không cho copy, hãy thử lại");
     }
@@ -55,11 +57,11 @@ export default function OrderDetailPage() {
         <Button variant="ghost" size="icon-sm" onClick={() => navigate(-1)} aria-label="Quay lại">
           <ArrowLeftIcon />
         </Button>
-        <h1 className="flex-1 text-lg font-bold">Đơn #{order.code}</h1>
+        <h1 className="flex-1 text-xl font-bold">Đơn #{order.code}</h1>
         {isOpen && (
           <Button asChild variant="outline" size="sm">
             <Link to={`/admin/orders/${order.id}/edit`}>
-              <PencilIcon /> Sửa món
+              <PencilIcon /> Sửa đơn
             </Link>
           </Button>
         )}
@@ -73,7 +75,8 @@ export default function OrderDetailPage() {
           <div className="min-w-0 flex-1">
             <p className="truncate font-semibold">{order.socialName}</p>
             <p className="text-xs text-muted-foreground">
-              {order.customer.platform ? `${PLATFORM_LABEL[order.customer.platform]} · ` : ""}Tạo {formatTime(order.createdAt)}
+              {order.customer.platform ? `${PLATFORM_LABEL[order.customer.platform]}, ` : ""}
+              {order.source === "customer" ? "khách tự đặt" : "tạo"} {formatTime(order.createdAt)}
             </p>
           </div>
           <div className="flex flex-col items-end gap-1">
@@ -81,7 +84,11 @@ export default function OrderDetailPage() {
             <PaymentBadge order={order} />
           </div>
         </Link>
-        <StatusStepper status={order.status} cancelled={!!order.cancelledAt} />
+        <StatusStepper
+          status={order.status}
+          cancelled={!!order.cancelledAt}
+          times={{ pending: order.createdAt, preparing: order.confirmedAt, ready: order.readyAt, delivered: order.deliveredAt }}
+        />
         <OrderQuickActions order={order} showBack />
         {order.paymentStatus === "paid" && (
           <PaymentMethodSwitch
@@ -118,6 +125,12 @@ export default function OrderDetailPage() {
             </dt>
             <dd>{formatVnd(order.feeAmount)}</dd>
           </div>
+          {order.fulfillment === "sg_ship" && (
+            <div className="flex justify-between text-muted-foreground">
+              <dt>Phí ship</dt>
+              <dd>{order.shippingFee === null ? "Báo sau" : formatVnd(order.shippingFee)}</dd>
+            </div>
+          )}
           <div className="flex justify-between text-base font-semibold">
             <dt>Tổng cộng</dt>
             <dd className="text-primary">{formatVnd(order.total)}</dd>
@@ -131,11 +144,25 @@ export default function OrderDetailPage() {
         </dl>
       </Card>
 
-      {order.noteInternal && <Card className="p-4 text-sm whitespace-pre-wrap">📝 {order.noteInternal}</Card>}
+      <Card className="flex flex-col gap-2 p-4 text-sm">
+        <FulfillmentBadge fulfillment={order.fulfillment} />
+        {order.fulfillment === "sg_ship" && (
+          <p className="whitespace-pre-wrap">
+            {order.recipientName}, {order.recipientPhone}
+            <br />
+            {order.recipientAddress}
+          </p>
+        )}
+        {order.customerNote && <p className="rounded-xl bg-butter/60 px-3 py-2">Khách ghi: {order.customerNote}</p>}
+        {order.noteInternal && <p className="rounded-xl bg-muted px-3 py-2 whitespace-pre-wrap">Ghi chú nội bộ: {order.noteInternal}</p>}
+      </Card>
 
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="outline" onClick={copyMessage}>
+        <Button variant="outline" onClick={() => copy(buildOrderMessage(order, settings.data?.shopName ?? ""), "Đã copy tin nhắn, dán vào Messenger/Zalo cho khách")}>
           <CopyIcon /> Copy tin nhắn
+        </Button>
+        <Button variant="outline" onClick={() => copy(billLink(order), "Đã copy link bill")}>
+          <LinkIcon /> Copy link bill
         </Button>
         <Button asChild variant="outline">
           <Link to={`/admin/orders/new?customerId=${order.customerId}`}>
@@ -162,7 +189,7 @@ export default function OrderDetailPage() {
       </div>
 
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase">Lịch sử</h2>
+        <h2 className="text-base font-bold">Lịch sử</h2>
         <ol className="flex flex-col gap-3 border-l-2 pl-4">
           {order.events.map((e) => (
             <li key={e.id} className="relative text-sm">
@@ -225,7 +252,7 @@ function SplitDialog({ order, open, onOpenChange }: { order: OrderDetail; open: 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Tách món sang đơn mới</DialogTitle>
-          <DialogDescription>Dùng khi gộp nhầm hoặc khách muốn nhận làm 2 lần. Đơn mới cùng khách, trạng thái "Đang soạn", "Chưa thu".</DialogDescription>
+          <DialogDescription>Dùng khi gộp nhầm hoặc khách muốn nhận làm 2 lần. Đơn mới cùng khách, cùng cách nhận hàng, "Chưa thu".</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col divide-y rounded-xl border">
           {order.items.map((i) => (
@@ -276,7 +303,15 @@ function describeEvent(e: OrderEvent): string {
     case "status":
       return `${STATUS_SHORT[e.fromValue as OrderStatus]} → ${STATUS_SHORT[e.toValue as OrderStatus]}`;
     case "auto_status":
-      return 'Tự chuyển về "Đang soạn" vì thêm món';
+      return 'Tự chuyển về "Đã tiếp nhận" vì thêm món';
+    case "customer":
+      return `Đổi khách: ${e.fromValue ?? "?"} → ${e.toValue}`;
+    case "fulfillment":
+      return `Đổi cách nhận: ${FULFILLMENT_LABEL[e.fromValue as Fulfillment]} → ${FULFILLMENT_LABEL[e.toValue as Fulfillment]}`;
+    case "ship_info":
+      return "Cập nhật thông tin ship";
+    case "shipping_fee":
+      return `Phí ship: ${e.fromValue ? formatVnd(Number(e.fromValue)) : "báo sau"} → ${e.toValue ? formatVnd(Number(e.toValue)) : "báo sau"}`;
     case "payment":
       return `${paymentText(e.fromValue)} → ${paymentText(e.toValue)}`;
     case "payment_method":

@@ -4,7 +4,8 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { DEFAULT_SETTINGS, type Settings, settingsSchema } from "../../shared/schemas";
 import type { Customer, OrderDetail, OrderItem, OrderSummary, Product } from "../../shared/types";
 import * as schema from "../db/schema";
-import { customers, orderEvents, orderItems, orders, products, settings } from "../db/schema";
+import { type EventDraft, generateAccessKey, type ItemRow } from "./order-logic";
+import { campaigns, customers, orderEvents, orderItems, orders, products, settings } from "../db/schema";
 
 export function createDb(d1: D1Database) {
   return drizzle(d1, { schema });
@@ -16,10 +17,19 @@ const itemCount = sql<number>`(select coalesce(sum(${orderItems.quantity}), 0) f
 const summaryColumns = {
   id: orders.id,
   code: orders.code,
+  accessKey: orders.accessKey,
+  campaignId: orders.campaignId,
   customerId: orders.customerId,
   socialName: customers.socialName,
+  source: orders.source,
   status: orders.status,
   cancelledAt: orders.cancelledAt,
+  fulfillment: orders.fulfillment,
+  recipientName: orders.recipientName,
+  recipientPhone: orders.recipientPhone,
+  recipientAddress: orders.recipientAddress,
+  shippingFee: orders.shippingFee,
+  customerNote: orders.customerNote,
   paymentStatus: orders.paymentStatus,
   paymentMethod: orders.paymentMethod,
   paidAmount: orders.paidAmount,
@@ -31,6 +41,7 @@ const summaryColumns = {
   itemCount,
   noteInternal: orders.noteInternal,
   createdAt: orders.createdAt,
+  confirmedAt: orders.confirmedAt,
   readyAt: orders.readyAt,
   deliveredAt: orders.deliveredAt,
   paidAt: orders.paidAt,
@@ -53,9 +64,9 @@ export async function findOrderSummaries(
   return rows.map((r) => ({ ...r, itemCount: Number(r.itemCount) }));
 }
 
-/** Đơn còn mở = chưa giao và chưa huỷ. */
+/** Đơn còn mở = chưa giao và chưa huỷ (gồm cả chờ xác nhận). */
 export function openOrderCondition(): SQL {
-  return and(sql`${orders.cancelledAt} is null`, inArray(orders.status, ["preparing", "ready"])) as SQL;
+  return and(sql`${orders.cancelledAt} is null`, inArray(orders.status, ["pending", "preparing", "ready"])) as SQL;
 }
 
 /** Tìm chứa chuỗi (đã chuẩn hoá), thoát ký tự đặc biệt của LIKE. */
@@ -109,6 +120,10 @@ export function toProduct(row: typeof products.$inferSelect): Product {
   return row;
 }
 
+export async function findCampaign(db: DB, id: number | null) {
+  return id ? db.select().from(campaigns).where(eq(campaigns.id, id)).get() : undefined;
+}
+
 export async function getSettings(db: DB): Promise<Settings> {
   const row = await db.select().from(settings).where(eq(settings.key, "app")).get();
   if (!row) return DEFAULT_SETTINGS;
@@ -123,11 +138,45 @@ export async function saveSettings(db: DB, value: Settings): Promise<void> {
     .onConflictDoUpdate({ target: settings.key, set: { value: JSON.stringify(value) } });
 }
 
-/** Ảnh chỉ được xoá khỏi R2 khi không còn sản phẩm hay món trong đơn nào dùng. */
+/** Ảnh chỉ được xoá khỏi R2 khi không còn sản phẩm, món trong đơn hay điểm nhận nào dùng. */
 export async function isImageInUse(db: DB, key: string): Promise<boolean> {
-  const [p, i] = await Promise.all([
+  const [p, i, c] = await Promise.all([
     db.select({ id: products.id }).from(products).where(eq(products.imageKey, key)).limit(1),
     db.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.imageKey, key)).limit(1),
+    db.select({ id: campaigns.id }).from(campaigns).where(eq(campaigns.pickupImageKey, key)).limit(1),
   ]);
-  return p.length > 0 || i.length > 0;
+  return p.length > 0 || i.length > 0 || c.length > 0;
+}
+
+/** Tạo đơn với số đơn = lớn nhất + 1 (tính ngay trong câu lệnh insert), thử lại nếu 2 đơn tạo cùng lúc bị trùng số. */
+export async function insertOrderWithNumber(db: DB, values: Omit<typeof orders.$inferInsert, "code" | "accessKey">) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await db
+        .insert(orders)
+        .values({ ...values, code: sql`(select coalesce(max(${orders.code}), 0) + 1 from ${orders})`, accessKey: generateAccessKey() })
+        .returning()
+        .get();
+    } catch (err) {
+      if (!String(err).includes("UNIQUE")) throw err;
+    }
+  }
+  throw new Error("Không tạo được số đơn");
+}
+
+export function itemInsertValues(orderId: number, items: ItemRow[]) {
+  return items.map((i) => ({
+    orderId,
+    productId: i.productId,
+    name: i.name,
+    imageKey: i.imageKey,
+    unitPrice: i.unitPrice,
+    quantity: i.quantity,
+    lineTotal: i.unitPrice * i.quantity,
+    addedAt: i.addedAt,
+  }));
+}
+
+export function eventRows(orderId: number, actor: string | null, drafts: EventDraft[], now: number) {
+  return drafts.map((d) => ({ orderId, actor, createdAt: now, ...d }));
 }

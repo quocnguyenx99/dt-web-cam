@@ -1,13 +1,42 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { FeeMode, OrderStatus, PaymentMethod, PaymentStatus, Platform } from "../../shared/constants";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import type {
+  FeeMode,
+  Fulfillment,
+  OrderSource,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  Platform,
+  StockKind,
+  StockLocation,
+} from "../../shared/constants";
 
 const now = sql`(unixepoch() * 1000)`;
+
+/** Đợt bán (mỗi concert một đợt): danh sách món, điểm nhận và số liệu kho riêng. */
+export const campaigns = sqliteTable("campaigns", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  /** Khách còn đặt hàng được trên web */
+  isOpen: integer("is_open", { mode: "boolean" }).notNull().default(true),
+  pickupNote: text("pickup_note"),
+  pickupTimeNote: text("pickup_time_note"),
+  pickupImageKey: text("pickup_image_key"),
+  pickupLat: real("pickup_lat"),
+  pickupLng: real("pickup_lng"),
+  pickupMapsUrl: text("pickup_maps_url"),
+  createdAt: integer("created_at").notNull().default(now),
+  updatedAt: integer("updated_at").notNull().default(now),
+});
 
 export const products = sqliteTable(
   "products",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => campaigns.id),
     name: text("name").notNull(),
     collection: text("collection"),
     variant: text("variant"),
@@ -17,7 +46,7 @@ export const products = sqliteTable(
     createdAt: integer("created_at").notNull().default(now),
     updatedAt: integer("updated_at").notNull().default(now),
   },
-  (t) => [index("products_active_idx").on(t.isActive)],
+  (t) => [index("products_campaign_idx").on(t.campaignId, t.isActive)],
 );
 
 export const customers = sqliteTable(
@@ -37,11 +66,25 @@ export const orders = sqliteTable(
   "orders",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    code: text("code").notNull(),
+    /** Số đơn tăng dần toàn hệ thống (#1, #2…) */
+    code: integer("code").notNull(),
+    /** Chuỗi ngẫu nhiên trong link bill gửi khách, để xem bill mà không cần nhập social name */
+    accessKey: text("access_key").notNull(),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => campaigns.id),
     customerId: integer("customer_id")
       .notNull()
       .references(() => customers.id),
+    source: text("source").$type<OrderSource>().notNull().default("admin"),
     status: text("status").$type<OrderStatus>().notNull().default("preparing"),
+    fulfillment: text("fulfillment").$type<Fulfillment>().notNull().default("concert"),
+    recipientName: text("recipient_name"),
+    recipientPhone: text("recipient_phone"),
+    recipientAddress: text("recipient_address"),
+    /** null = phí ship báo sau */
+    shippingFee: integer("shipping_fee"),
+    customerNote: text("customer_note"),
     cancelledAt: integer("cancelled_at"),
     paymentStatus: text("payment_status").$type<PaymentStatus>().notNull().default("unpaid"),
     paymentMethod: text("payment_method").$type<PaymentMethod>(),
@@ -54,6 +97,7 @@ export const orders = sqliteTable(
     total: integer("total").notNull().default(0),
     noteInternal: text("note_internal"),
     createdAt: integer("created_at").notNull().default(now),
+    confirmedAt: integer("confirmed_at"),
     readyAt: integer("ready_at"),
     deliveredAt: integer("delivered_at"),
     paidAt: integer("paid_at"),
@@ -62,6 +106,7 @@ export const orders = sqliteTable(
   (t) => [
     uniqueIndex("orders_code_uq").on(t.code),
     index("orders_customer_idx").on(t.customerId),
+    index("orders_campaign_idx").on(t.campaignId, t.status),
     index("orders_status_idx").on(t.status, t.createdAt),
   ],
 );
@@ -104,3 +149,25 @@ export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
 });
+
+/** Nhập hàng theo nơi để. Chuyển hàng giữa 2 nơi = 2 dòng cùng groupId. Xoá dòng = hoàn tác. */
+export const stockMoves = sqliteTable(
+  "stock_moves",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => campaigns.id),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    location: text("location").$type<StockLocation>().notNull(),
+    quantity: integer("quantity").notNull(),
+    kind: text("kind").$type<StockKind>().notNull(),
+    groupId: text("group_id"),
+    note: text("note"),
+    actor: text("actor"),
+    createdAt: integer("created_at").notNull().default(now),
+  },
+  (t) => [index("stock_moves_campaign_idx").on(t.campaignId, t.productId)],
+);

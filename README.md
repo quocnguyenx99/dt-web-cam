@@ -2,8 +2,19 @@
 
 Web app gồm 2 phần:
 
-- **Khách hàng** (`/`): nhập đúng social name để xem tất cả đơn, tiến độ (Đang soạn → Có thể nhận → Đã giao) và trạng thái thanh toán. Link `/?name=<tên>` sẽ tự tra cứu (dùng trong tin nhắn gửi khách).
-- **Quản trị** (`/admin`): tạo đơn bằng cách chọn sản phẩm có ảnh, đổi trạng thái 1 chạm có Hoàn tác, thu tiền (tiền mặt/chuyển khoản), gộp/tách đơn, quản lý sản phẩm, khách, tổng kết, cài đặt phí cam.
+- **Khách hàng**
+  - `/` trang chính: đặt hàng, tra cứu, nơi nhận hàng, các đơn đã đặt trên máy này.
+  - `/dat-hang`: khách tự chọn món, chọn cách nhận (tại concert / SG tự lấy / SG ship) rồi đặt.
+  - `/don/<số đơn>?k=<mã>`: bill có QR chuyển khoản và nút **Lưu ảnh bill** để gửi vào inbox shop.
+  - `/tra-cuu`: tra bằng số đơn + social name, hoặc chỉ social name.
+  - `/nhan-hang`: ảnh, chỉ dẫn, bản đồ điểm nhận hàng tại concert.
+- **Quản trị** (`/admin`), mọi trang lọc theo **đợt bán** chọn ở đầu trang:
+  - Đơn hàng: xác nhận/từ chối đơn khách tự đặt, tiến độ Đã tiếp nhận → Đã đủ hàng → Đã giao, thu tiền, gộp/tách đơn, hình thức nhận và phí ship.
+  - Số lượng: 2 tab Kho (đơn SG) / Tại concert, mỗi món có Cần, Đã mua, **Cần mua thêm**; nhập, bớt, chuyển hàng giữa 2 nơi; gợi ý đơn đủ hàng để soạn.
+  - Đợt bán: tạo đợt (sao chép món từ đợt cũ), mở/đóng nhận đơn, sửa điểm nhận (ảnh, "Lấy vị trí của tôi", dán link Google Maps).
+  - Sản phẩm, khách, tổng kết, cài đặt (phí cam, tài khoản ngân hàng cho QR).
+
+Số đơn là số tăng dần toàn hệ thống (#1, #2…). Đơn khách tự đặt ở trạng thái "Chờ shop xác nhận" và chưa tính vào số cần mua cho tới khi shop xác nhận.
 
 Công nghệ: React + Vite + TypeScript + Tailwind + shadcn/ui · Hono trên Cloudflare Workers · D1 (database) · R2 (ảnh).
 
@@ -16,7 +27,7 @@ npm run dev                # http://localhost:5173
 ```
 
 - Mật khẩu admin khi chạy local nằm trong `.dev.vars` (mặc định `admin123`).
-- Dữ liệu mẫu: khi `npm run dev` đang chạy, mở cửa sổ khác chạy `npm run db:seed` (chỉ dùng cho database local, không chạy khi database đã có sản phẩm).
+- Dữ liệu mẫu: khi `npm run dev` đang chạy, mở cửa sổ khác chạy `npm run db:seed` (chỉ dùng cho database local, không chạy khi database đã có đợt bán; tạo 2 đợt, đơn mẫu, đơn chờ xác nhận và số liệu kho).
 - Thử trên điện thoại cùng mạng Wi-Fi: mở địa chỉ `Network` mà `npm run dev` in ra.
 - `npm test` chạy test logic nghiệp vụ, `npm run typecheck` kiểm tra kiểu.
 

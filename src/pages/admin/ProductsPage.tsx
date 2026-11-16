@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatVnd } from "@/lib/format";
+import { useCurrentCampaign } from "@/lib/campaign";
 import { useProducts } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 export default function ProductsPage() {
-  const { data, isPending } = useProducts();
+  const { campaign } = useCurrentCampaign();
+  const { data, isPending } = useProducts(campaign?.id);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Product | null>(null);
   const [open, setOpen] = useState(false);
@@ -34,7 +36,10 @@ export default function ProductsPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold">Sản phẩm ({data?.length ?? 0})</h1>
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold">Sản phẩm ({data?.length ?? 0})</h1>
+          <p className="truncate text-sm text-muted-foreground">{campaign?.name}</p>
+        </div>
         <Button onClick={() => openForm(null)}>
           <PlusIcon /> Thêm
         </Button>
@@ -44,12 +49,12 @@ export default function ProductsPage() {
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm sản phẩm…" className="pl-9" />
       </div>
 
-      {isPending ? (
+      {isPending || !campaign ? (
         <Skeleton className="h-60" />
       ) : !data?.length ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
           <PackageIcon className="size-10 opacity-40" />
-          <p>Chưa có sản phẩm. Thêm sản phẩm để chọn nhanh khi tạo đơn.</p>
+          <p>Đợt này chưa có món. Thêm món để khách chọn khi đặt hàng.</p>
         </div>
       ) : (
         [...groups].map(([group, items]) => (

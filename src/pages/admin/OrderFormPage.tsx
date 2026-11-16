@@ -2,7 +2,7 @@ import { AlertTriangleIcon, ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, Use
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { FEE_MODE_LABEL, FEE_MODES, type FeeMode, PLATFORM_LABEL } from "@shared/constants";
+import { FEE_MODE_LABEL, FEE_MODES, type FeeMode, FULFILLMENT_LABEL, FULFILLMENTS, type Fulfillment, PLATFORM_LABEL } from "@shared/constants";
 import { calcTotals } from "@shared/pricing";
 import type { Customer, CustomerWithOpenOrders, OrderDetail, Product } from "@shared/types";
 import { CustomerPicker, MergePrompt } from "@/components/customer-picker";
@@ -15,7 +15,9 @@ import { Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
+import { useCurrentCampaign } from "@/lib/campaign";
 import { formatVnd } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useCreateOrder, useCustomer, useOrder, useSettings, useUpdateOrder } from "@/lib/queries";
 
 interface CartLine {
@@ -57,6 +59,8 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
   const settings = useSettings();
   const createOrder = useCreateOrder();
   const updateOrder = useUpdateOrder();
+  const current = useCurrentCampaign().campaign;
+  const campaignId = existing?.campaignId ?? current?.id;
 
   const [customer, setCustomer] = useState<Customer | null>(existing?.customer ?? null);
   const [mergeCandidate, setMergeCandidate] = useState<CustomerWithOpenOrders | null>(null);
@@ -76,6 +80,12 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
   const [feeRate, setFeeRate] = useState<number>(existing?.feeRate ?? 0);
   const [feeTouched, setFeeTouched] = useState(!!existing);
   const [note, setNote] = useState(existing?.noteInternal ?? "");
+  const [fulfillment, setFulfillment] = useState<Fulfillment>(existing?.fulfillment ?? "concert");
+  const [recipientName, setRecipientName] = useState(existing?.recipientName ?? "");
+  const [recipientPhone, setRecipientPhone] = useState(existing?.recipientPhone ?? "");
+  const [recipientAddress, setRecipientAddress] = useState(existing?.recipientAddress ?? "");
+  const [shippingFee, setShippingFee] = useState<number | null>(existing?.shippingFee ?? null);
+  const [changingCustomer, setChangingCustomer] = useState(false);
 
   // Đơn mới: điền phí cam mặc định từ Cài đặt
   useEffect(() => {
@@ -95,7 +105,8 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset.data]);
 
-  const totals = calcTotals(cart, feeMode, feeRate);
+  const shipping = fulfillment === "sg_ship" ? shippingFee : null;
+  const totals = calcTotals(cart, feeMode, feeRate, shipping);
   const quantities = useMemo(() => {
     const m = new Map<number, number>();
     for (const l of cart) if (l.productId) m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity);
@@ -117,7 +128,11 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
 
   function selectCustomer(c: CustomerWithOpenOrders) {
     setCustomer(c);
-    setMergeCandidate(c.openOrders.length ? c : null);
+    setChangingCustomer(false);
+    // Sửa đơn có sẵn (đổi khách gõ nhầm tên) thì không hỏi gộp đơn
+    // Chỉ gộp được vào đơn cùng đợt
+    const sameCampaign = c.openOrders.filter((o) => o.campaignId === campaignId);
+    setMergeCandidate(!existing && sameCampaign.length > 0 ? { ...c, openOrders: sameCampaign } : null);
   }
 
   // Cảnh báo trước khi lưu (sửa đơn): thêm món vào đơn đã soạn xong / đã thu tiền
@@ -134,16 +149,21 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
     if (!customer) return toast.error("Chọn khách hàng trước");
     if (!cart.length) return toast.error("Chọn ít nhất 1 món");
     if (cart.some((l) => !l.itemId && !l.productId)) return toast.error("Có món không còn tồn tại");
+    if (!campaignId) return toast.error("Chọn đợt bán trước");
     const items = cart.map((l) => ({ itemId: l.itemId, productId: l.productId ?? 0, quantity: l.quantity }));
+    const delivery = { fulfillment, recipientName, recipientPhone, recipientAddress, shippingFee: shipping };
     try {
       if (existing) {
-        const res = await updateOrder.mutateAsync({ id: existing.id, input: { items, feeMode, feeRate, noteInternal: note } });
+        const res = await updateOrder.mutateAsync({
+          id: existing.id,
+          input: { customerId: customer.id, items, feeMode, feeRate, noteInternal: note, ...delivery },
+        });
         toast.success(`Đã lưu đơn #${res.order.code}`);
-        if (res.revertedToPreparing) toast.info("Đơn đã chuyển về \"Đang soạn\" vì có món mới");
+        if (res.revertedToPreparing) toast.info("Đơn đã chuyển về \"Đã tiếp nhận\" vì có món mới");
         if (res.revertedToUnpaid) toast.warning(`Đơn chuyển về "Chưa thu" – cần thu thêm ${formatVnd(res.extraToCollect)}`);
         navigate(`/admin/orders/${existing.id}`, { replace: true });
       } else {
-        const created = await createOrder.mutateAsync({ customerId: customer.id, items, feeMode, feeRate, noteInternal: note });
+        const created = await createOrder.mutateAsync({ campaignId, customerId: customer.id, items, feeMode, feeRate, noteInternal: note, ...delivery });
         toast.success(`Đã tạo đơn #${created.code} cho ${created.socialName}`);
         navigate(`/admin/orders/${created.id}`, { replace: true });
       }
@@ -160,13 +180,13 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
         <Button variant="ghost" size="icon-sm" onClick={() => navigate(-1)} aria-label="Quay lại">
           <ArrowLeftIcon />
         </Button>
-        <h1 className="text-lg font-bold">{existing ? `Sửa đơn #${existing.code}` : "Tạo đơn mới"}</h1>
+        <h1 className="text-xl font-bold">{existing ? `Sửa đơn #${existing.code}` : "Tạo đơn mới"}</h1>
       </div>
 
       {/* 1. Khách hàng */}
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase">1. Khách hàng</h2>
-        {customer ? (
+        <h2 className="text-base font-bold">1. Khách hàng</h2>
+        {customer && !changingCustomer ? (
           <Card className="flex items-center gap-3 p-3">
             <div className="flex size-10 items-center justify-center rounded-full bg-accent text-accent-foreground">
               <UserIcon className="size-5" />
@@ -175,21 +195,28 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
               <p className="truncate font-semibold">{customer.socialName}</p>
               {customer.platform && <p className="text-xs text-muted-foreground">{PLATFORM_LABEL[customer.platform]}</p>}
             </div>
-            {!existing && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setCustomer(null);
-                  setMergeCandidate(null);
-                }}
-              >
-                Đổi
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                // Sửa đơn: giữ khách cũ cho tới khi chọn khách mới
+                if (existing) setChangingCustomer(true);
+                else setCustomer(null);
+                setMergeCandidate(null);
+              }}
+            >
+              Đổi
+            </Button>
           </Card>
         ) : (
-          <CustomerPicker onSelect={selectCustomer} />
+          <>
+            <CustomerPicker onSelect={selectCustomer} />
+            {changingCustomer && (
+              <Button variant="ghost" size="sm" className="w-fit" onClick={() => setChangingCustomer(false)}>
+                Giữ khách {customer?.socialName}
+              </Button>
+            )}
+          </>
         )}
         {mergeCandidate && (
           <MergePrompt customer={mergeCandidate} onMerge={(oid) => navigate(`/admin/orders/${oid}/edit`)} onCreateNew={() => setMergeCandidate(null)} />
@@ -200,7 +227,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
         <>
           {/* 2. Món đã chọn */}
           <section className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase">2. Món đã chọn ({totals.quantity})</h2>
+            <h2 className="text-base font-bold">2. Món đã chọn ({totals.quantity})</h2>
             {cart.length ? (
               <Card className="divide-y">
                 {cart.map((l) => (
@@ -232,13 +259,68 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
 
           {/* 3. Chọn sản phẩm */}
           <section className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase">3. Chọn sản phẩm</h2>
-            <ProductPicker quantities={quantities} onAdd={addProduct} />
+            <h2 className="text-base font-bold">3. Chọn sản phẩm</h2>
+            {campaignId && <ProductPicker campaignId={campaignId} quantities={quantities} onAdd={addProduct} />}
           </section>
 
-          {/* 4. Phí & ghi chú */}
+          {/* 4. Nhận hàng */}
           <section className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase">4. Phí cam & ghi chú</h2>
+            <h2 className="text-base font-bold">4. Nhận hàng</h2>
+            <Card className="flex flex-col gap-4 p-4">
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Hình thức nhận">
+                {FULFILLMENTS.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    role="radio"
+                    aria-checked={fulfillment === f}
+                    onClick={() => setFulfillment(f)}
+                    className={cn(
+                      "rounded-full border-2 px-3 py-1.5 text-sm font-semibold",
+                      fulfillment === f ? "border-primary bg-pink text-accent-foreground" : "bg-card",
+                    )}
+                  >
+                    {FULFILLMENT_LABEL[f]}
+                  </button>
+                ))}
+              </div>
+              {fulfillment === "sg_ship" && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="r-name">Người nhận</Label>
+                      <Input id="r-name" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="r-phone">SĐT</Label>
+                      <Input id="r-phone" type="tel" inputMode="tel" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="r-addr">Địa chỉ</Label>
+                    <Textarea id="r-addr" value={recipientAddress} onChange={(e) => setRecipientAddress(e.target.value)} maxLength={300} />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="ship-fee">Phí ship (để trống = báo sau)</Label>
+                    <Input
+                      id="ship-fee"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      step={1000}
+                      value={shippingFee ?? ""}
+                      onChange={(e) => setShippingFee(e.target.value === "" ? null : Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                    />
+                  </div>
+                </>
+              )}
+              {existing?.customerNote && <p className="rounded-xl bg-butter/60 px-3 py-2 text-sm">Khách ghi: {existing.customerNote}</p>}
+            </Card>
+          </section>
+
+          {/* 5. Phí & ghi chú */}
+          <section className="flex flex-col gap-3">
+            <h2 className="text-base font-bold">5. Phí cam & ghi chú</h2>
             <Card className="flex flex-col gap-4 p-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
@@ -287,6 +369,12 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                   <dt>Phí cam</dt>
                   <dd>{formatVnd(totals.feeAmount)}</dd>
                 </div>
+                {fulfillment === "sg_ship" && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <dt>Phí ship</dt>
+                    <dd>{shippingFee === null ? "Báo sau" : formatVnd(shippingFee)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between text-base font-semibold">
                   <dt>Tổng cộng</dt>
                   <dd className="text-primary">{formatVnd(totals.total)}</dd>
@@ -299,10 +387,10 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
             <div className="flex gap-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
               <div className="flex flex-col gap-1">
-                {willRevertStatus && <p>Đơn đang "Đã soạn xong" sẽ chuyển về "Đang soạn" để soạn thêm món mới.</p>}
+                {willRevertStatus && <p>Đơn đang "Đã đủ hàng" sẽ chuyển về "Đã tiếp nhận" để soạn thêm món mới.</p>}
                 {willRevertPayment && existing && (
                   <p>
-                    Đơn đã thu {formatVnd(existing.paidAmount)} → sẽ chuyển "Chưa thu", cần thu thêm <b>{formatVnd(totals.total - existing.paidAmount)}</b>.
+                    Đơn đã thu {formatVnd(existing.paidAmount)}, sẽ chuyển "Chưa thu" và cần thu thêm <b>{formatVnd(totals.total - existing.paidAmount)}</b>.
                   </p>
                 )}
               </div>
