@@ -28,6 +28,7 @@ npm run dev                # http://localhost:5173
 
 - Mật khẩu admin khi chạy local nằm trong `.dev.vars` (mặc định `admin123`).
 - Dữ liệu mẫu: khi `npm run dev` đang chạy, mở cửa sổ khác chạy `npm run db:seed` (chỉ dùng cho database local, không chạy khi database đã có đợt bán; tạo 2 đợt, đơn mẫu, đơn chờ xác nhận và số liệu kho).
+- Nhập sản phẩm ATVNCG26 (ảnh, tên, giá) từ benandtod.com vào 1 đợt bán mới: khi `npm run dev` đang chạy, chạy `npm run import:atvncg` (thêm `-- --dry` để xem trước, không tạo gì). Mỗi size/màu là 1 món, size/màu đang hết hàng trên web để Ngừng bán.
 - Thử trên điện thoại cùng mạng Wi-Fi: mở địa chỉ `Network` mà `npm run dev` in ra.
 - `npm test` chạy test logic nghiệp vụ, `npm run typecheck` kiểm tra kiểu.
 

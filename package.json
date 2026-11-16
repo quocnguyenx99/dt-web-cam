@@ -14,6 +14,7 @@
     "db:migrate:local": "wrangler d1 migrations apply atvncg-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply atvncg-db --remote",
     "db:seed": "node scripts/seed.mjs",
+    "import:atvncg": "node scripts/import-atvncg.mjs",
     "cf-typegen": "wrangler types worker/worker-configuration.d.ts"
   },
   "dependencies": {
