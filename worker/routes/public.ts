@@ -16,7 +16,7 @@ import type {
 } from "../../shared/types";
 import { campaigns, customers, orderEvents, orderItems, orders, products } from "../db/schema";
 import { type DB, eventRows, findOrderItems, findOrderSummaries, getSettings, insertOrderWithNumber, itemInsertValues } from "../lib/db";
-import { BusinessError, maskAddress, maskPhone, resolveItems } from "../lib/order-logic";
+import { BusinessError, maskAddress, maskPhone, resolveItems, validatePublicOrderProducts } from "../lib/order-logic";
 import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
@@ -116,6 +116,7 @@ export const publicRoutes = new Hono<AppEnv>()
         variant: products.variant,
         price: products.price,
         imageKey: products.imageKey,
+        soldOut: products.soldOut,
       })
       .from(products)
       .where(and(eq(products.campaignId, id), eq(products.isActive, true)))
@@ -142,13 +143,10 @@ export const publicRoutes = new Hono<AppEnv>()
             input.items.map((i) => i.productId),
           ),
           eq(products.campaignId, campaign.id),
-          eq(products.isActive, true),
         ),
       );
     const productMap = new Map(productRows.map((p) => [p.id, p]));
-    if (input.items.some((i) => !productMap.has(i.productId))) {
-      throw new BusinessError("Có món vừa hết hoặc ngừng bán, vui lòng tải lại trang và chọn lại", 409);
-    }
+    validatePublicOrderProducts(input.items, productMap);
 
     // Khớp khách theo tên đã chuẩn hoá, chưa có thì tạo mới (shop kiểm tra lại khi xác nhận)
     const socialName = cleanDisplayName(input.socialName);

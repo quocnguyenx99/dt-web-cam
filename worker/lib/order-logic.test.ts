@@ -9,7 +9,9 @@ import {
   type ItemRow,
   type OrderState,
   type ProductRef,
+  type PublicProductRef,
   resolveItems,
+  validatePublicOrderProducts,
 } from "./order-logic";
 
 const products = new Map<number, ProductRef>([
@@ -75,6 +77,29 @@ describe("resolveItems", () => {
 
   it("báo lỗi khi itemId không thuộc đơn", () => {
     expect(() => resolveItems(existing, [{ itemId: 77, productId: 1, quantity: 1 }], products, 1)).toThrow(BusinessError);
+  });
+});
+
+describe("validatePublicOrderProducts", () => {
+  const publicProducts = new Map<number, PublicProductRef>([
+    [1, { id: 1, name: "Móc khoá", variant: "Đỏ", imageKey: null, price: 50000, isActive: true, soldOut: false }],
+    [2, { id: 2, name: "Áo", variant: "Size M", imageKey: null, price: 350000, isActive: true, soldOut: true }],
+    [3, { id: 3, name: "Mũ", variant: null, imageKey: null, price: 200000, isActive: false, soldOut: false }],
+  ]);
+
+  it("cho phép đặt món đang bán và chưa sold out", () => {
+    expect(() => validatePublicOrderProducts([{ productId: 1 }], publicProducts)).not.toThrow();
+  });
+
+  it("từ chối món ngừng bán hoặc không tồn tại", () => {
+    expect(() => validatePublicOrderProducts([{ productId: 3 }], publicProducts)).toThrow(BusinessError);
+    expect(() => validatePublicOrderProducts([{ productId: 999 }], publicProducts)).toThrow(BusinessError);
+  });
+
+  it("từ chối món đã sold out với thông báo tiếng Việt rõ ràng", () => {
+    expect(() => validatePublicOrderProducts([{ productId: 1 }, { productId: 2 }], publicProducts)).toThrowError(
+      /sold out.*Áo – Size M/i,
+    );
   });
 });
 

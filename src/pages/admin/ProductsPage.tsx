@@ -66,14 +66,17 @@ export default function ProductsPage() {
                   key={p.id}
                   type="button"
                   onClick={() => openForm(p)}
-                  className={cn("flex flex-col overflow-hidden rounded-xl border bg-card text-left", !p.isActive && "opacity-50")}
+                  className={cn("flex flex-col overflow-hidden rounded-xl border bg-card text-left", (!p.isActive || p.soldOut) && "opacity-60")}
                 >
                   <ProductImage imageKey={p.imageKey} name={p.name} className="aspect-square w-full rounded-none" />
                   <div className="flex flex-1 flex-col gap-0.5 p-1.5">
                     <p className="line-clamp-2 text-xs leading-tight font-medium">{p.name}</p>
                     {p.variant && <p className="truncate text-[11px] text-muted-foreground">{p.variant}</p>}
                     <p className="mt-auto text-xs font-semibold text-primary">{formatVnd(p.price)}</p>
-                    {!p.isActive && <Badge variant="cancelled">Ngừng bán</Badge>}
+                    <div className="flex flex-wrap gap-1">
+                      {!p.isActive && <Badge variant="cancelled">Ngừng bán</Badge>}
+                      {p.soldOut && <Badge variant="soldOut">Sold out</Badge>}
+                    </div>
                   </div>
                 </button>
               ))}

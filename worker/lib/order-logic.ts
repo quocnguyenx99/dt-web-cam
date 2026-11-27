@@ -31,8 +31,37 @@ export interface ProductRef {
   price: number;
 }
 
+export interface PublicProductRef extends ProductRef {
+  isActive: boolean;
+  soldOut: boolean;
+}
+
 export function productDisplayName(p: Pick<ProductRef, "name" | "variant">): string {
   return p.variant ? `${p.name} – ${p.variant}` : p.name;
+}
+
+/** Kiểm tra danh sách món khách đặt công khai: phải đang bán và chưa sold out. */
+export function validatePublicOrderProducts(
+  lines: Pick<OrderLineInput, "productId">[],
+  products: Map<number, PublicProductRef>,
+): void {
+  const soldOutNames: string[] = [];
+  const seenSoldOut = new Set<number>();
+
+  for (const line of lines) {
+    const product = products.get(line.productId);
+    if (!product || !product.isActive) {
+      throw new BusinessError("Có món vừa hết hoặc ngừng bán, vui lòng tải lại trang và chọn lại", 409);
+    }
+    if (product.soldOut && !seenSoldOut.has(product.id)) {
+      seenSoldOut.add(product.id);
+      soldOutNames.push(productDisplayName(product));
+    }
+  }
+
+  if (soldOutNames.length) {
+    throw new BusinessError(`Món đã sold out (hết hàng): ${soldOutNames.join(", ")}. Vui lòng bỏ chọn và thử lại`, 409);
+  }
 }
 
 /**

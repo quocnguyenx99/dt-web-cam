@@ -3,13 +3,13 @@ import { ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, SearchIcon, StoreIcon,
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { FULFILLMENT_LABEL, type Fulfillment, PLATFORM_LABEL, PLATFORMS, type Platform } from "@shared/constants";
+import { FULFILLMENT_LABEL, type Fulfillment } from "@shared/constants";
 import { normalizeName } from "@shared/normalize";
 import { calcTotals } from "@shared/pricing";
 import type { PublicOrderInput } from "@shared/schemas";
 import type { PublicOrderCreated, PublicProduct } from "@shared/types";
-import { ProductImage } from "@/components/order-bits";
 import { PublicShell } from "@/components/public/public-shell";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,12 +21,26 @@ import { cn } from "@/lib/utils";
 
 type Cart = Record<number, number>;
 
+interface ProductGroup {
+  name: string;
+  variants: PublicProduct[];
+}
+
 function readLocal(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
+}
+
+function formatVariantChip(variant: string | null): string {
+  if (!variant) return "";
+  const sizeOnly = variant.match(/^Size\s+(.+)$/i);
+  if (sizeOnly) return `(${sizeOnly[1].trim()})`;
+  const colorAndSize = variant.match(/^(.+?),\s*Size\s+(.+)$/i);
+  if (colorAndSize) return `${colorAndSize[1].trim()} (${colorAndSize[2].trim()})`;
+  return variant;
 }
 
 const FULFILLMENT_HINT: Record<Fulfillment, string> = {
@@ -71,7 +85,10 @@ export default function OrderPage() {
   const [step, setStep] = useState<"pick" | "info">("pick");
 
   const lines = useMemo(
-    () => (products.data ?? []).filter((p) => (cart[p.id] ?? 0) > 0).map((p) => ({ product: p, quantity: cart[p.id], unitPrice: p.price })),
+    () =>
+      (products.data ?? [])
+        .filter((p) => !p.soldOut && (cart[p.id] ?? 0) > 0)
+        .map((p) => ({ product: p, quantity: cart[p.id], unitPrice: p.price })),
     [products.data, cart],
   );
   const totals = calcTotals(lines, shop?.feeMode ?? "per_item", shop?.feeRate ?? 0);
@@ -158,12 +175,21 @@ function PickStep({
   setQty: (id: number, qty: number) => void;
 }) {
   const [search, setSearch] = useState("");
-  const [collection, setCollection] = useState<string | null>(null);
-  const collections = useMemo(() => [...new Set((products ?? []).map((p) => p.collection).filter(Boolean))] as string[], [products]);
   const q = normalizeName(search);
-  const shown = (products ?? []).filter(
-    (p) => (!collection || p.collection === collection) && (!q || normalizeName(`${p.name} ${p.variant ?? ""} ${p.collection ?? ""}`).includes(q)),
-  );
+
+  const groups = useMemo(() => {
+    const map = new Map<string, PublicProduct[]>();
+    for (const p of products ?? []) {
+      const list = map.get(p.name) ?? [];
+      list.push(p);
+      map.set(p.name, list);
+    }
+    const all: ProductGroup[] = [...map.entries()].map(([name, variants]) => ({ name, variants }));
+    if (!q) return all;
+    return all.filter((g) =>
+      g.variants.some((v) => normalizeName(`${v.name} ${v.variant ?? ""} ${v.collection ?? ""}`).includes(q)),
+    );
+  }, [products, q]);
 
   return (
     <>
@@ -175,35 +201,17 @@ function PickStep({
         <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm món" className="pl-10" aria-label="Tìm món" />
       </div>
-      {collections.length > 0 && (
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-          {[null, ...collections].map((c) => (
-            <button
-              key={c ?? "all"}
-              type="button"
-              onClick={() => setCollection(c)}
-              aria-pressed={collection === c}
-              className={cn(
-                "shrink-0 rounded-full border-2 px-4 py-1.5 text-sm font-semibold",
-                collection === c ? "border-plum bg-plum text-white" : "border-border bg-card",
-              )}
-            >
-              {c ?? "Tất cả"}
-            </button>
-          ))}
-        </div>
-      )}
 
       {isPending ? (
-        <div className="grid grid-cols-2 gap-3">
-          {Array.from({ length: 4 }, (_, i) => (
-            <Skeleton key={i} className="aspect-[3/4] rounded-3xl" />
+        <div className="flex flex-col gap-3">
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-24 rounded-3xl" />
           ))}
         </div>
-      ) : shown.length ? (
-        <div className="grid grid-cols-2 gap-3">
-          {shown.map((p) => (
-            <ProductTile key={p.id} product={p} qty={cart[p.id] ?? 0} setQty={(n) => setQty(p.id, n)} />
+      ) : groups.length ? (
+        <div className="flex flex-col gap-3">
+          {groups.map((g) => (
+            <ProductCard key={g.name} group={g} cart={cart} setQty={setQty} />
           ))}
         </div>
       ) : (
@@ -213,37 +221,124 @@ function PickStep({
   );
 }
 
-function ProductTile({ product: p, qty, setQty }: { product: PublicProduct; qty: number; setQty: (n: number) => void }) {
+function ProductCard({
+  group,
+  cart,
+  setQty,
+}: {
+  group: ProductGroup;
+  cart: Cart;
+  setQty: (id: number, qty: number) => void;
+}) {
+  const { name, variants } = group;
+  const multi = variants.length > 1;
+  const allSoldOut = variants.every((v) => v.soldOut);
+
+  const [selectedId, setSelectedId] = useState<number>(
+    () => variants.find((v) => !v.soldOut && (cart[v.id] ?? 0) > 0)?.id ?? variants.find((v) => !v.soldOut)?.id ?? variants[0].id,
+  );
+
+  const selected = variants.find((v) => v.id === selectedId) ?? variants[0];
+  const totalQty = variants.reduce((sum, v) => sum + (v.soldOut ? 0 : (cart[v.id] ?? 0)), 0);
+  const selectedQty = selected.soldOut ? 0 : (cart[selected.id] ?? 0);
+  const selectedLabel = formatVariantChip(selected.variant);
+
   return (
-    <div className={cn("flex flex-col overflow-hidden rounded-3xl border-2 bg-card transition-colors", qty > 0 ? "border-primary" : "border-transparent")}>
-      <button type="button" onClick={() => setQty(qty + 1)} className="relative" aria-label={`Thêm ${p.name}${p.variant ? ` ${p.variant}` : ""}`}>
-        <ProductImage imageKey={p.imageKey} name={p.name} className="aspect-square w-full rounded-none" />
-        {qty > 0 && (
-          <span key={qty} className="absolute top-2 right-2 flex size-8 animate-bump items-center justify-center rounded-full bg-primary font-display font-bold text-white shadow">
-            {qty}
-          </span>
-        )}
-      </button>
-      <div className="flex flex-1 flex-col gap-1 p-3">
-        <p className="line-clamp-2 text-sm leading-snug font-semibold">{p.name}</p>
-        {p.variant && <p className="w-fit rounded-full bg-lavender px-2 text-xs font-medium text-info">{p.variant}</p>}
-        <p className="mt-auto pt-1 font-display text-base font-bold text-primary tabular-nums">{formatVnd(p.price)}</p>
-        {qty > 0 ? (
-          <div className="flex items-center justify-between rounded-full bg-muted p-1">
-            <button type="button" onClick={() => setQty(qty - 1)} className="flex size-8 items-center justify-center rounded-full bg-card" aria-label="Bớt 1">
-              <MinusIcon className="size-4" />
-            </button>
-            <span className="font-display text-lg font-bold tabular-nums">{qty}</span>
-            <button type="button" onClick={() => setQty(qty + 1)} className="flex size-8 items-center justify-center rounded-full bg-primary text-white" aria-label="Thêm 1">
-              <PlusIcon className="size-4" />
-            </button>
+    <div
+      className={cn(
+        "flex flex-col gap-2.5 rounded-3xl border-2 bg-card p-3.5 transition-colors",
+        allSoldOut ? "border-border/60 bg-muted/50 opacity-65" : totalQty > 0 ? "border-primary" : "border-transparent",
+      )}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="text-sm leading-snug font-semibold sm:text-base">{name}</p>
+            {allSoldOut && <Badge variant="soldOut">Sold out</Badge>}
           </div>
-        ) : (
-          <button type="button" onClick={() => setQty(1)} className="h-10 rounded-full bg-pink font-semibold text-accent-foreground active:scale-[0.98]">
-            Thêm vào giỏ
-          </button>
-        )}
+          {!multi && selectedLabel && <p className="text-xs text-muted-foreground">{selectedLabel}</p>}
+          <p className="mt-0.5 font-display text-base font-bold text-primary tabular-nums">{formatVnd(selected.price)}</p>
+        </div>
+        <div className="shrink-0">
+          {selected.soldOut ? (
+            !allSoldOut && <Badge variant="soldOut">Sold out</Badge>
+          ) : (
+            <QuantityStepper
+              qty={selectedQty}
+              onChange={(n) => setQty(selected.id, n)}
+              label={`${name}${selectedLabel ? ` ${selectedLabel}` : ""}`}
+            />
+          )}
+        </div>
       </div>
+
+      {multi && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Phân loại ${name}`}>
+          {variants.map((v) => {
+            const vQty = v.soldOut ? 0 : (cart[v.id] ?? 0);
+            const isSelected = v.id === selected.id;
+            const label = formatVariantChip(v.variant) || "Mặc định";
+            return (
+              <button
+                key={v.id}
+                type="button"
+                disabled={v.soldOut}
+                aria-pressed={isSelected}
+                onClick={() => setSelectedId(v.id)}
+                className={cn(
+                  "inline-flex items-center rounded-full border-2 px-2.5 py-1 text-xs font-semibold transition",
+                  v.soldOut
+                    ? "cursor-not-allowed border-border/60 bg-muted text-muted-foreground opacity-75"
+                    : isSelected
+                      ? "border-primary bg-pink text-accent-foreground"
+                      : vQty > 0
+                        ? "border-primary/50 bg-accent/50 text-foreground"
+                        : "border-border bg-background text-foreground hover:bg-muted/60",
+                )}
+              >
+                <span>{label}</span>
+                {v.soldOut ? (
+                  <span className="ml-1 text-[10px] font-medium">· Sold out</span>
+                ) : (
+                  vQty > 0 && (
+                    <span className="ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-white tabular-nums">
+                      {vQty}
+                    </span>
+                  )
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuantityStepper({ qty, onChange, label }: { qty: number; onChange: (n: number) => void; label: string }) {
+  return (
+    <div className="flex items-center gap-1.5 rounded-full bg-muted p-1">
+      <button
+        type="button"
+        disabled={qty <= 0}
+        onClick={() => onChange(Math.max(0, qty - 1))}
+        className="flex size-8 items-center justify-center rounded-full bg-card text-foreground transition disabled:cursor-not-allowed disabled:opacity-40"
+        aria-label={`Giảm số lượng ${label}`}
+      >
+        <MinusIcon className="size-4" />
+      </button>
+      <span className="min-w-6 text-center font-display text-base font-bold tabular-nums" aria-live="polite">
+        {qty}
+      </span>
+      <button
+        type="button"
+        disabled={qty >= 99}
+        onClick={() => onChange(qty + 1)}
+        className="flex size-8 items-center justify-center rounded-full bg-primary text-white transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+        aria-label={`Tăng số lượng ${label}`}
+      >
+        <PlusIcon className="size-4" />
+      </button>
     </div>
   );
 }
@@ -262,7 +357,6 @@ function InfoStep({
   onPlaced: (res: PublicOrderCreated) => void;
 }) {
   const [socialName, setSocialName] = useState(() => readLocal("my-social-name") ?? "");
-  const [platform, setPlatform] = useState<Platform | null>(() => (readLocal("my-platform") as Platform | null) ?? "facebook");
   const [fulfillment, setFulfillment] = useState<Fulfillment>("concert");
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("");
@@ -278,7 +372,7 @@ function InfoStep({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const nextErrors: Record<string, string> = {};
-    if (!socialName.trim()) nextErrors.socialName = "Nhập tên social để shop nhận ra bạn";
+    if (!socialName.trim()) nextErrors.socialName = "Nhập tên Threads để shop nhận ra bạn";
     if (fulfillment === "sg_ship") {
       if (!recipientName.trim()) nextErrors.recipientName = "Nhập tên người nhận";
       if (!/^[0-9+ .-]{8,20}$/.test(recipientPhone.trim())) nextErrors.recipientPhone = "Nhập số điện thoại người nhận";
@@ -288,7 +382,6 @@ function InfoStep({
     if (Object.keys(nextErrors).length) return;
     try {
       localStorage.setItem("my-social-name", socialName.trim());
-      if (platform) localStorage.setItem("my-platform", platform);
     } catch {
       // bỏ qua
     }
@@ -296,7 +389,7 @@ function InfoStep({
       const res = await place.mutateAsync({
         campaignId,
         socialName,
-        platform,
+        platform: "threads",
         items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
         fulfillment,
         recipientName,
@@ -322,8 +415,8 @@ function InfoStep({
         <h1 className="font-display text-2xl font-extrabold">Thông tin nhận hàng</h1>
       </div>
 
-      <section className="flex flex-col gap-3 rounded-3xl bg-card p-4">
-        <Field id="social" label="Tên Facebook / Zalo / IG của bạn" error={errors.socialName}>
+      <section className="flex flex-col gap-2 rounded-3xl bg-card p-4">
+        <Field id="social" label="Tên Threads của bạn" error={errors.socialName}>
           <Input
             id="social"
             value={socialName}
@@ -331,23 +424,13 @@ function InfoStep({
             autoComplete="nickname"
             maxLength={100}
             aria-invalid={!!errors.socialName}
-            placeholder="Đúng tên bạn nhắn tin với shop"
+            aria-describedby="social-help"
+            placeholder="@tenthreads"
           />
         </Field>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Bạn nhắn shop qua">
-          {PLATFORMS.filter((p) => p !== "other").map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="radio"
-              aria-checked={platform === p}
-              onClick={() => setPlatform(p)}
-              className={cn("rounded-full border-2 px-3 py-1 text-sm font-semibold", platform === p ? "border-primary bg-pink text-accent-foreground" : "bg-card")}
-            >
-              {PLATFORM_LABEL[p]}
-            </button>
-          ))}
-        </div>
+        <p id="social-help" className="text-xs text-muted-foreground">
+          Nhớ nhập đúng tên Threads bạn dùng nhắn tin với shop để shop tìm được đơn.
+        </p>
       </section>
 
       <section className="flex flex-col gap-2" role="radiogroup" aria-label="Cách nhận hàng">

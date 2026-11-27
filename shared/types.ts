@@ -38,6 +38,7 @@ export interface Product {
   price: number;
   imageKey: string | null;
   isActive: boolean;
+  soldOut: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -185,6 +186,7 @@ export interface PublicProduct {
   variant: string | null;
   price: number;
   imageKey: string | null;
+  soldOut: boolean;
 }
 
 export interface StockMove {

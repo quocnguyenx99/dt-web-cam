@@ -22,7 +22,7 @@ interface Props {
   onSaved?: (product: Product) => void;
 }
 
-const empty = { name: "", price: 0, collection: null, variant: null, imageKey: null, isActive: true };
+const empty = { name: "", price: 0, collection: null, variant: null, imageKey: null, isActive: true, soldOut: false };
 
 export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Props) {
   const save = useSaveProduct();
@@ -132,10 +132,16 @@ export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Prop
               <Input id="p-variant" autoComplete="off" placeholder="Màu, mẫu…" {...form.register("variant")} />
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4 accent-[var(--primary)]" {...form.register("isActive")} />
-            Đang bán (hiện khi tạo đơn)
-          </label>
+          <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="size-4 accent-[var(--primary)]" {...form.register("isActive")} />
+              Đang bán (hiện khi tạo đơn)
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="size-4 accent-[var(--primary)]" {...form.register("soldOut")} />
+              Sold out (đã đặt hết)
+            </label>
+          </div>
 
           <DialogFooter>
             {product && (

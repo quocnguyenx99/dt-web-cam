@@ -16,6 +16,7 @@ const badgeVariants = cva(
         delivered: "border-transparent bg-muted text-muted-foreground",
         paid: "border-transparent bg-mint text-success",
         unpaid: "border-transparent bg-pink text-accent-foreground",
+        soldOut: "border-transparent bg-destructive/15 text-destructive",
         cancelled: "border-transparent bg-muted text-muted-foreground",
         new: "border-transparent bg-primary/15 text-primary",
         place: "border-transparent bg-secondary text-secondary-foreground",

@@ -47,6 +47,7 @@ export const productInputSchema = z.object({
   variant: optionalText(80),
   imageKey: optionalText(200),
   isActive: z.boolean().default(true),
+  soldOut: z.boolean().default(false),
 });
 export type ProductInput = z.input<typeof productInputSchema>;
 

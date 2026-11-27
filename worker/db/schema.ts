@@ -43,6 +43,7 @@ export const products = sqliteTable(
     price: integer("price").notNull().default(0),
     imageKey: text("image_key"),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    soldOut: integer("sold_out", { mode: "boolean" }).notNull().default(false),
     createdAt: integer("created_at").notNull().default(now),
     updatedAt: integer("updated_at").notNull().default(now),
   },
