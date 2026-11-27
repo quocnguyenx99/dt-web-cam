@@ -30,6 +30,13 @@ export const uploadImageKeySchema = z
   .min(1)
   .max(200)
   .regex(UPLOAD_IMAGE_KEY_RE, "Mã ảnh không hợp lệ");
+export const optionalUploadImageKeySchema = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .transform((v) => (v ? v : null))
+  .pipe(uploadImageKeySchema.nullable());
 
 export const DEFAULT_PURCHASE_RULES = [
   "🐰 Rule mua hàng",
@@ -65,7 +72,7 @@ export const campaignInputSchema = z.object({
   isOpen: z.boolean().default(true),
   pickupNote: optionalText(500),
   pickupTimeNote: optionalText(200),
-  pickupImageKey: optionalText(200),
+  pickupImageKey: optionalUploadImageKeySchema,
   pickupLat: z.number().min(-90).max(90).nullable().optional().transform((v) => v ?? null),
   pickupLng: z.number().min(-180).max(180).nullable().optional().transform((v) => v ?? null),
   pickupMapsUrl: optionalText(500),
