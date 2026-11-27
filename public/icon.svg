@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="128" fill="#ffd6e3"/><path d="M146 176h220v232a20 20 0 0 1-30 17l-25-15-25 15-25-15-25 15-25-15-25 15-25-15-25 15a20 20 0 0 1-30-17z" fill="#fff" stroke="#d94a7b" stroke-width="20" stroke-linejoin="round"/><path d="M196 236h120M196 284h120M196 332h70" stroke="#d94a7b" stroke-width="20" stroke-linecap="round"/><path d="M256 92l14 30 32 4-24 22 7 32-29-16-29 16 7-32-24-22 32-4z" fill="#d94a7b"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img">
+  <title>Pick merch flame mark</title>
+  <rect width="128" height="128" rx="30" fill="#ffd6e3"/>
+  <g transform="translate(10 15) scale(.86)">
+    <path fill="#a8305b" d="M66 6c2 17 9 25 21 35 12 10 17 22 14 35-4 18-19 29-39 29-21 0-38-14-39-33-1-13 5-25 18-36 0 10 2 14 7 18C48 33 54 16 66 6Z"/>
+    <path fill="#fff0bf" d="M68 56c1 7 4 11 9 16 4 4 5 8 4 13-1 8-8 13-17 13-10 0-17-6-17-14 0-5 3-10 8-14 0 5 2 7 4 8 0-9 3-17 9-22Z"/>
+  </g>
+</svg>

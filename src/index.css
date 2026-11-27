@@ -31,6 +31,17 @@
   --mint: #d3f2e3;
   --butter: #fff0bf;
   --plum: #3b2340;
+
+  /* Customer theme tokens (DESIGN.md) */
+  --profile-ink: #892647;
+  --reading-muted: #694d64;
+  --rules-surface: #fff4d2;
+  --rules-line: #eed7a4;
+  --action-strong: #a8305b;
+  --action-edge: #812344;
+  --sold-out-surface: #fbeee9;
+  --sold-out-ink: #694d64;
+  --merch-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @theme inline {
@@ -85,6 +96,10 @@
     @apply font-display;
     text-wrap: balance;
   }
+  .public-shell :focus-visible {
+    outline: 2px solid var(--action-strong);
+    outline-offset: 3px;
+  }
 }
 
 /* Bill dạng phiếu: mép trên/dưới răng cưa như giấy in nhiệt. */
@@ -129,11 +144,109 @@
   animation: bump 260ms ease-out;
 }
 
+/* Chuyển động chủ đề thỏ hồng (DESIGN.md) */
+@keyframes merch-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes merch-settle {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  42% {
+    transform: translateY(-5px);
+  }
+  70% {
+    transform: translateY(1px);
+  }
+}
+
+@keyframes merch-sparkle {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.5);
+  }
+  32% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(5px, -12px) scale(1.15);
+  }
+}
+
+@keyframes merch-chip-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes merch-confetti {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) rotate(0deg) scale(0.65);
+  }
+  26% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--piece-x, 16px), var(--piece-y, -30px)) rotate(var(--piece-spin, 35deg)) scale(1);
+  }
+}
+
+.profile-enter {
+  animation: merch-fade-up 280ms ease-out both;
+}
+
+.profile-settle {
+  animation: merch-settle 550ms var(--merch-ease) 180ms both;
+}
+
+.cart-sparkle {
+  animation: merch-sparkle 440ms var(--merch-ease) both;
+  pointer-events: none;
+}
+
+.chip-selected-pulse {
+  animation: merch-chip-pop 220ms var(--merch-ease) both;
+}
+
+.success-confetti {
+  pointer-events: none;
+}
+
+.success-confetti > span {
+  animation: merch-confetti 620ms var(--merch-ease) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 1ms !important;
     transition-duration: 1ms !important;
+  }
+  .profile-enter,
+  .profile-settle,
+  .chip-selected-pulse {
+    animation: none !important;
+  }
+  .cart-sparkle,
+  .success-confetti {
+    display: none !important;
+    animation: none !important;
   }
 }

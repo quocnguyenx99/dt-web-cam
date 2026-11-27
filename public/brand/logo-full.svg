@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="346" height="106" viewBox="0 0 346 106" role="img">
+  <title>Pick merch - raspberrycardinal</title>
+  <g transform="scale(.828125)">
+  <rect width="128" height="128" rx="30" fill="#ffd6e3"/>
+  <g transform="translate(10 15) scale(.86)">
+    <path fill="#a8305b" d="M66 6c2 17 9 25 21 35 12 10 17 22 14 35-4 18-19 29-39 29-21 0-38-14-39-33-1-13 5-25 18-36 0 10 2 14 7 18C48 33 54 16 66 6Z"/>
+    <path fill="#fff0bf" d="M68 56c1 7 4 11 9 16 4 4 5 8 4 13-1 8-8 13-17 13-10 0-17-6-17-14 0-5 3-10 8-14 0 5 2 7 4 8 0-9 3-17 9-22Z"/>
+  </g>
+  </g>
+  <text x="124" y="53" fill="#3b2340" font-family="'Arial Rounded MT Bold', Arial, sans-serif" font-weight="700" font-size="41" letter-spacing="-1.3">Pick merch</text>
+  <text x="127" y="79" fill="#a8305b" font-family="Arial, sans-serif" font-weight="700" font-size="17">raspberrycardinal</text>
+</svg>

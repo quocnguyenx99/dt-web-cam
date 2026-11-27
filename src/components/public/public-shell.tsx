@@ -4,30 +4,45 @@ import { Link } from "react-router";
 import { usePublicShop } from "@/lib/public-api";
 import { cn } from "@/lib/utils";
 
+const DEFAULT_SHOP_NAME = "Pick merch - raspberrycardinal";
+
+function splitShopBrand(shopName: string): { title: string; subtitle: string | null } {
+  const parts = shopName.split(/\s+[-–]\s+/);
+  if (parts.length === 2 && parts[0].trim() && parts[1].trim()) {
+    return { title: parts[0].trim(), subtitle: parts[1].trim() };
+  }
+  return { title: shopName, subtitle: null };
+}
+
 /** Khung chung các trang khách: thanh trên gọn (về trang chủ), nội dung rộng tối đa cỡ điện thoại. */
 export function PublicShell({ title, back = true, children, className }: { title: string; back?: boolean; children: ReactNode; className?: string }) {
   const shop = usePublicShop().data;
+  const displayName = shop?.shopName?.trim() || DEFAULT_SHOP_NAME;
+  const brand = splitShopBrand(displayName);
+
   useEffect(() => {
-    document.title = shop?.shopName ? `${title} – ${shop.shopName}` : title;
-  }, [title, shop?.shopName]);
+    document.title = `${title} – ${displayName}`;
+  }, [title, displayName]);
 
   return (
-    <div className="min-h-dvh">
-      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/90 backdrop-blur">
+    <div className="public-shell min-h-dvh">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-md items-center gap-2 px-4">
-          {back ? (
-            <Link to="/" aria-label="Về trang chủ" className="-ml-2 flex size-10 items-center justify-center rounded-full hover:bg-accent">
+          {back && (
+            <Link to="/" aria-label="Về trang chủ" className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-accent">
               <ArrowLeftIcon className="size-5" />
             </Link>
-          ) : (
-            <img src="/icon.svg" alt="" className="size-8 rounded-xl" />
           )}
-          <Link to="/" className="truncate font-display text-lg font-bold">
-            {shop?.shopName ?? ""}
+          <Link to="/" aria-label={`Trang chủ ${displayName}`} className="flex min-w-0 items-center gap-2.5 py-1">
+            <img src="/brand/logo-mark.svg" alt="" width={34} height={34} className="size-[34px] shrink-0 rounded-[9px]" />
+            <span className="min-w-0">
+              <span className="block truncate font-display text-[18px] leading-[1.15] font-extrabold text-plum">{brand.title}</span>
+              {brand.subtitle && <span className="block truncate text-[10px] leading-[1.2] font-medium text-[var(--reading-muted)]">{brand.subtitle}</span>}
+            </span>
           </Link>
         </div>
       </header>
-      <main className={cn("mx-auto flex max-w-md flex-col gap-5 px-4 pt-5 pb-16", className)}>{children}</main>
+      <main className={cn("mx-auto flex max-w-md flex-col gap-4 px-4 pt-5 pb-16", className)}>{children}</main>
     </div>
   );
 }

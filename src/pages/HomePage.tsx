@@ -7,6 +7,8 @@ import { formatTime } from "@/lib/format";
 import { billPath, getMyOrders, usePublicCampaigns, usePublicShop } from "@/lib/public-api";
 import { cn } from "@/lib/utils";
 
+const DEFAULT_HANDLE_URL = "https://www.threads.com/@raspberrycardinal";
+
 export default function HomePage() {
   const [params] = useSearchParams();
   const shop = usePublicShop();
@@ -19,25 +21,65 @@ export default function HomePage() {
 
   const current = campaigns.data?.[0];
   const open = campaigns.data?.filter((c) => c.isOpen) ?? [];
+  const profileUrl = shop.isPending ? DEFAULT_HANDLE_URL : (shop.data?.contactUrl ?? null);
 
   return (
     <PublicShell title="Đặt hàng" back={false}>
-      <section className="relative overflow-hidden rounded-[2rem] bg-pink px-6 pt-7 pb-6">
-        <span aria-hidden className="absolute -top-6 -right-6 size-28 rounded-full bg-lavender" />
-        <span aria-hidden className="absolute right-10 bottom-4 size-10 rounded-full bg-butter" />
-        <div className="relative">
-          {campaigns.isPending ? (
-            <Skeleton className="h-16 w-3/4 bg-white/60" />
-          ) : current ? (
-            <>
-              <p className="font-semibold text-accent-foreground">{current.isOpen ? "Đang nhận đơn" : "Đã ngừng nhận đơn"}</p>
-              <h1 className="mt-1 font-display text-[2rem] leading-[1.1] font-extrabold">{current.name}</h1>
-            </>
-          ) : (
-            <h1 className="font-display text-[2rem] leading-[1.1] font-extrabold">{shop.data?.shopName}</h1>
-          )}
-          <p className="mt-3 max-w-[28ch] text-[15px] text-plum/80">Chọn món, đặt hàng rồi gửi ảnh bill vào inbox shop để được xác nhận.</p>
+      <section
+        aria-labelledby="profile-name"
+        className="profile-enter relative isolate grid gap-[13px] overflow-hidden rounded-[32px] bg-pink p-4 min-[360px]:p-5"
+      >
+        <span aria-hidden="true" className="pointer-events-none absolute -top-10 -right-[35px] -z-10 size-[151px] rounded-full bg-lavender" />
+        <span aria-hidden="true" className="pointer-events-none absolute right-[21px] bottom-[15px] -z-10 size-[23px] rounded-full bg-butter" />
+
+        {campaigns.isPending ? (
+          <Skeleton className="h-6 w-48 justify-self-start rounded-full bg-white/65" />
+        ) : current ? (
+          <p className="inline-flex items-center gap-1.5 justify-self-start rounded-full bg-[#fff2f6] px-[9px] py-1 text-[11px] font-semibold text-[var(--profile-ink)]">
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--action-strong)]" />
+            <span>{current.isOpen ? `Đang nhận đơn · ${current.name}` : `Đã ngừng nhận đơn · ${current.name}`}</span>
+          </p>
+        ) : null}
+
+        <div className="grid grid-cols-[minmax(0,1fr)_62px] items-center gap-2 min-[360px]:grid-cols-[minmax(0,1fr)_78px]">
+          <div className="min-w-0">
+            <h1
+              id="profile-name"
+              className="font-display text-[40px] leading-[1.08] font-extrabold tracking-[-0.045em] text-plum min-[360px]:text-[46px]"
+            >
+              Nirvana
+            </h1>
+            {profileUrl ? (
+              <a
+                href={profileUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-0.5 inline-block font-semibold text-[var(--profile-ink)] underline underline-offset-2 [overflow-wrap:anywhere]"
+              >
+                @raspberrycardinal
+              </a>
+            ) : (
+              <span className="mt-0.5 inline-block font-semibold text-[var(--profile-ink)] [overflow-wrap:anywhere]">@raspberrycardinal</span>
+            )}
+          </div>
+          <img
+            src="/brand/bunny-avatar.svg"
+            alt=""
+            width={78}
+            height={78}
+            className="profile-settle size-[62px] rounded-full border-2 border-[#fff6fb] shadow-[0_3px_0_#a8305b19] min-[360px]:size-[78px]"
+          />
         </div>
+
+        <p className="text-[13px] leading-[1.6] text-plum">
+          hẹn gặp lại ở concert tiếp theo nha
+          <br />
+          K liên quan bất cứ ekip, brand nào 🐳
+          <br />
+          K nhận cọc
+        </p>
+
+        <span className="justify-self-start rounded-full bg-lavender px-[9px] py-1 text-[11px] font-semibold text-[#4e328a]">ATV NCG</span>
       </section>
 
       <nav className="flex flex-col gap-3">
@@ -46,18 +88,20 @@ export default function HomePage() {
             <Link
               key={c.id}
               to={open.length > 1 ? `/dat-hang?dot=${c.id}` : "/dat-hang"}
-              className="flex items-center gap-4 rounded-3xl bg-primary px-5 py-4 text-primary-foreground shadow-[0_4px_0_0_#a8305b] transition active:translate-y-[3px] active:shadow-[0_1px_0_0_#a8305b]"
+              className="flex min-h-[46px] items-center justify-center gap-2.5 rounded-2xl bg-[var(--action-strong)] px-5 py-3.5 text-white shadow-[0_3px_0_0_var(--action-edge)] transition hover:bg-[#952950] active:translate-y-[2px] active:shadow-[0_1px_0_0_var(--action-edge)]"
             >
-              <ShoppingBagIcon className="size-7 shrink-0" />
-              <span className="flex flex-col">
-                <span className="font-display text-xl font-bold">Đặt hàng</span>
-                {open.length > 1 && <span className="text-sm opacity-90">{c.name}</span>}
+              <ShoppingBagIcon className="size-5 shrink-0" />
+              <span className="flex flex-col text-left">
+                <span className="font-display text-lg leading-tight font-bold">Đặt hàng</span>
+                {open.length > 1 && <span className="text-xs opacity-90">{c.name}</span>}
               </span>
             </Link>
           ))
         ) : (
           !campaigns.isPending && (
-            <p className="rounded-3xl border-2 border-dashed px-5 py-4 text-center text-muted-foreground">Shop chưa mở nhận đơn. Theo dõi page để biết khi nào mở nhé.</p>
+            <p className="rounded-3xl border-2 border-dashed px-5 py-4 text-center text-[var(--reading-muted)]">
+              Shop chưa mở nhận đơn. Theo dõi page để biết khi nào mở nhé.
+            </p>
           )
         )}
         <div className="grid grid-cols-2 gap-3">
@@ -72,10 +116,10 @@ export default function HomePage() {
           <ul className="flex flex-col gap-2">
             {myOrders.slice(0, 5).map((o) => (
               <li key={o.code}>
-                <Link to={billPath(o.code, o.accessKey)} className="flex items-center gap-3 rounded-2xl border bg-card px-4 py-3 hover:bg-accent">
-                  <ReceiptTextIcon className="size-5 text-primary" />
+                <Link to={billPath(o.code, o.accessKey)} className="flex min-h-12 items-center gap-3 rounded-2xl border bg-card px-4 py-3 hover:bg-accent">
+                  <ReceiptTextIcon className="size-5 text-[var(--action-strong)]" />
                   <span className="font-display text-lg font-bold">#{o.code}</span>
-                  <span className="ml-auto text-sm text-muted-foreground">{formatTime(o.createdAt)}</span>
+                  <span className="ml-auto text-sm text-[var(--reading-muted)]">{formatTime(o.createdAt)}</span>
                 </Link>
               </li>
             ))}
@@ -84,7 +128,12 @@ export default function HomePage() {
       )}
 
       {shop.data?.contactUrl && (
-        <a href={shop.data.contactUrl} target="_blank" rel="noreferrer" className="text-center text-sm font-semibold text-primary underline-offset-4 hover:underline">
+        <a
+          href={shop.data.contactUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-11 items-center justify-center self-center px-3 text-center text-sm font-semibold text-[var(--profile-ink)] underline-offset-4 hover:underline"
+        >
           Nhắn tin cho shop
         </a>
       )}
