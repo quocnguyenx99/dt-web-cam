@@ -33,8 +33,9 @@ describe("purchase rules", () => {
       expect(r.ok).toBe(false);
       expect(r.exceededQuantity).toBe(true);
       expect(r.exceededValue).toBe(false);
-      expect(r.message).toContain("5 món");
-      expect(r.message).toContain("800.000đ");
+      expect(r.message).toBe(
+        "Mỗi tài khoản Threads chỉ được mua tối đa 5 món, tổng tiền tối đa 800k (hiện chọn 6 món, 600.000đ).",
+      );
     });
 
     it("từ chối khi vượt giá trị (800.001đ) dù số lượng <= 5 (tính trước khuyến mãi)", () => {
@@ -45,6 +46,8 @@ describe("purchase rules", () => {
       expect(r.ok).toBe(false);
       expect(r.exceededQuantity).toBe(false);
       expect(r.exceededValue).toBe(true);
+      expect(r.message).toContain("tổng tiền tối đa 800k");
+      expect(r.message).toContain("hiện chọn 4 món, 800.004đ");
     });
   });
 
@@ -69,8 +72,9 @@ describe("purchase rules", () => {
       expect(r.hasBox).toBe(true);
       expect(r.exceededQuantity).toBe(true);
       expect(r.exceededValue).toBe(false);
-      expect(r.message).toContain("Box thẻ");
-      expect(r.message).toContain("3 món");
+      expect(r.message).toBe(
+        "Đơn có Box thẻ chỉ được tối đa 3 món, tổng tiền tối đa 1,6 triệu (hiện chọn 4 món, 1.560.000đ).",
+      );
     });
 
     it("từ chối khi có box và tổng vượt 1.600.000đ", () => {
@@ -81,7 +85,8 @@ describe("purchase rules", () => {
       expect(r.ok).toBe(false);
       expect(r.exceededQuantity).toBe(false);
       expect(r.exceededValue).toBe(true);
-      expect(r.message).toContain("1.600.000đ");
+      expect(r.message).toContain("tổng tiền tối đa 1,6 triệu");
+      expect(r.message).toContain("hiện chọn 2 món, 1.600.001đ");
     });
   });
 
@@ -98,7 +103,7 @@ describe("purchase rules", () => {
       expect(r.totalValue).toBe(800_000);
     });
 
-    it("chặn đơn thứ 2 vượt giới hạn và báo rõ phần còn lại", () => {
+    it("chặn đơn thứ 2 vượt giới hạn và báo ngắn gọn kêu xem lại Rule mua hàng", () => {
       const existing: AccountPurchaseUsage = { quantity: 4, value: 650_000, hasBox: false, orderCount: 2 };
       const r = evaluatePurchaseRules(
         existing,
@@ -108,9 +113,15 @@ describe("purchase rules", () => {
       expect(r.ok).toBe(false);
       expect(r.remainingQuantity).toBe(1);
       expect(r.remainingValue).toBe(150_000);
-      expect(r.message).toContain("Tài khoản @x đã đặt 4/5 món (650.000đ/800.000đ)");
-      expect(r.message).toContain("1 món");
-      expect(r.message).toContain("150.000đ");
+      expect(r.message).toBe(
+        "Đơn này chưa đúng rule mua hàng của tài khoản @x. Bạn xem lại Rule mua hàng ở trên giúp shop nhé.",
+      );
+
+      const unnamed = evaluatePurchaseRules(existing, [{ quantity: 2, unitPrice: 100_000, kind: "merch" }]);
+      expect(unnamed.ok).toBe(false);
+      expect(unnamed.message).toBe(
+        "Đơn này chưa đúng rule mua hàng của tài khoản này. Bạn xem lại Rule mua hàng ở trên giúp shop nhé.",
+      );
     });
 
     it("đơn trước đã đặt Box thẻ → đơn sau áp dụng rule Box (tối đa 3 món, 1.600.000đ)", () => {
@@ -120,10 +131,13 @@ describe("purchase rules", () => {
 
       const overQty = evaluatePurchaseRules(existing, [{ quantity: 3, unitPrice: 120_000, kind: "pack" }], "@fan");
       expect(overQty.ok).toBe(false);
+      expect(overQty.hasBox).toBe(true);
+      expect(overQty.limits).toEqual(PURCHASE_LIMITS.withBox);
       expect(overQty.remainingQuantity).toBe(2);
       expect(overQty.remainingValue).toBe(400_000);
-      expect(overQty.message).toContain("1/3 món");
-      expect(overQty.message).toContain("400.000đ");
+      expect(overQty.message).toBe(
+        "Đơn này chưa đúng rule mua hàng của tài khoản @fan. Bạn xem lại Rule mua hàng ở trên giúp shop nhé.",
+      );
     });
 
     it("đơn trước đã đặt 3 món thường → đơn sau thêm Box thẻ sẽ vượt 3 món nên bị chặn", () => {
@@ -132,8 +146,9 @@ describe("purchase rules", () => {
       expect(r.ok).toBe(false);
       expect(r.hasBox).toBe(true);
       expect(r.exceededQuantity).toBe(true);
-      expect(r.message).toContain("Box thẻ");
-      expect(r.message).toContain("3 món");
+      expect(r.message).toBe(
+        "Đơn này chưa đúng rule mua hàng của tài khoản @fan. Bạn xem lại Rule mua hàng ở trên giúp shop nhé.",
+      );
     });
 
     it("bỏ qua đơn đã huỷ: tài khoản chỉ có đơn huỷ được coi là usage rỗng (0 món, 0đ)", () => {

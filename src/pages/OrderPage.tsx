@@ -15,7 +15,6 @@ import { calcTotals } from "@shared/pricing";
 import { EMPTY_PURCHASE_USAGE, evaluatePurchaseRules, usageFromPublicQuota } from "@shared/purchase-rules";
 import type { PublicOrderInput } from "@shared/schemas";
 import type { PublicOrderCreated, PublicProduct } from "@shared/types";
-import { ProductImage } from "@/components/order-bits";
 import { PublicShell } from "@/components/public/public-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -318,36 +317,6 @@ function PickStep({
   );
 }
 
-function ProductArt({ imageKey, kind, name }: { imageKey: string | null; kind: ProductKind; name: string }) {
-  if (imageKey) {
-    return <ProductImage imageKey={imageKey} name={name} className="size-[52px] shrink-0 rounded-[13px]" />;
-  }
-  if (kind === "pack") {
-    return (
-      <div className="grid size-[52px] shrink-0 place-items-center rounded-[13px] bg-lavender" aria-hidden="true">
-        <svg width="40" height="40" viewBox="0 0 44 44" fill="none">
-          <rect x="18" y="9" width="17" height="26" rx="3" transform="rotate(14 18 9)" fill="#fff0bf" stroke="#694487" strokeWidth="1.7" />
-          <rect x="9" y="11" width="18" height="26" rx="3" transform="rotate(-11 9 11)" fill="#ffd6e3" stroke="#694487" strokeWidth="1.7" />
-          <path d="M20 16l1.7 3.3L25 21l-3.3 1.7L20 26l-1.7-3.3L15 21l3.3-1.7L20 16Z" fill="#a8305b" />
-        </svg>
-      </div>
-    );
-  }
-  if (kind === "box") {
-    return (
-      <div className="grid size-[52px] shrink-0 place-items-center rounded-[13px] bg-butter" aria-hidden="true">
-        <svg width="40" height="40" viewBox="0 0 44 44" fill="none">
-          <rect x="9" y="15" width="26" height="20" rx="4" fill="#ffd6e3" stroke="#694487" strokeWidth="1.7" />
-          <path d="M7 15h30v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-5Z" fill="#e6dcff" stroke="#694487" strokeWidth="1.7" />
-          <path d="M22 15v20" stroke="#a8305b" strokeWidth="2" />
-          <path d="M22 15c-3.5-4.5-8-3.5-7 0 1 2 4.5 1.5 7 0Zm0 0c3.5-4.5 8-3.5 7 0-1 2-4.5 1.5-7 0Z" fill="#a8305b" />
-        </svg>
-      </div>
-    );
-  }
-  return <ProductImage imageKey={null} name={name} className="size-[52px] shrink-0 rounded-[13px]" />;
-}
-
 function ProductCard({
   group,
   cart,
@@ -367,7 +336,6 @@ function ProductCard({
   const [pulsedChip, setPulsedChip] = useState<{ id: number; seq: number } | null>(null);
 
   const selected = variants.find((v) => v.id === selectedId) ?? variants[0];
-  const artKey = selected.imageKey ?? variants.find((v) => v.imageKey)?.imageKey ?? null;
   const totalQty = variants.reduce((sum, v) => sum + (v.soldOut ? 0 : (cart[v.id] ?? 0)), 0);
   const selectedQty = selected.soldOut ? 0 : (cart[selected.id] ?? 0);
   const selectedLabel = formatVariantChip(selected.variant);
@@ -375,7 +343,7 @@ function ProductCard({
   return (
     <article
       className={cn(
-        "flex flex-col gap-2.5 rounded-[20px] border p-2.5 transition-colors",
+        "flex flex-col gap-2.5 rounded-[20px] border px-3.5 py-3 transition-colors",
         allSoldOut
           ? "border-border bg-[var(--sold-out-surface)]"
           : totalQty > 0
@@ -383,10 +351,8 @@ function ProductCard({
             : "border-border bg-card",
       )}
     >
-      <div className="flex flex-wrap items-center gap-2.5">
-        <ProductArt imageKey={artKey} kind={selected.kind} name={name} />
-
-        <div className="min-w-[120px] flex-1">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className={cn("font-sans text-[13.5px] leading-[1.35] font-bold sm:text-[15px]", allSoldOut ? "text-[var(--sold-out-ink)]" : "text-plum")}>
               {name}
@@ -587,10 +553,6 @@ function InfoStep({
     () => (usageQuery.data ? usageFromPublicQuota(usageQuery.data) : EMPTY_PURCHASE_USAGE),
     [usageQuery.data],
   );
-  const hasUsedQuota =
-    !!usageQuery.data &&
-    (usageQuery.data.remainingQuantity < usageQuery.data.maxQuantity ||
-      usageQuery.data.remainingValue < usageQuery.data.maxValue);
   const purchaseRuleCheck = useMemo(
     () =>
       evaluatePurchaseRules(
@@ -714,19 +676,6 @@ function InfoStep({
         <p id="social-help" className="text-xs leading-relaxed text-[var(--reading-muted)]">
           Nhớ nhập đúng tên Threads bạn dùng nhắn tin với shop để shop tìm được đơn.
         </p>
-
-        {debouncedName && usageQuery.data && hasUsedQuota && (
-          <div className="mt-1 rounded-2xl bg-muted/70 px-3 py-2 text-xs text-foreground">
-            Tài khoản này đã đặt{" "}
-            <b className="tabular-nums">
-              {existingUsage.quantity}/{usageQuery.data.maxQuantity} món
-            </b>{" "}
-            — còn đặt được{" "}
-            <b className="tabular-nums">{usageQuery.data.remainingQuantity} món</b> (tối đa{" "}
-            <b className="tabular-nums">{formatVnd(usageQuery.data.remainingValue)}</b>/{formatVnd(usageQuery.data.maxValue)}
-            {existingUsage.hasBox ? ", rule Box thẻ" : ""}).
-          </div>
-        )}
 
         {!purchaseRuleCheck.ok && purchaseRuleCheck.message && (
           <div role="alert" className="mt-1 flex items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs font-medium text-destructive">

@@ -104,13 +104,10 @@ export function evaluatePurchaseRules(
     : formatViolationMessage({
         displayName,
         existing,
-        incomingHasBox,
         hasBox,
         limits,
         incomingQuantity,
         incomingValue,
-        remainingQuantity,
-        remainingValue,
       });
 
   return {
@@ -131,34 +128,40 @@ export function evaluatePurchaseRules(
   };
 }
 
+function formatShortLimit(amount: number): string {
+  if (amount >= 1_000_000) {
+    const millions = amount / 1_000_000;
+    const formatted = Number.isInteger(millions)
+      ? String(millions)
+      : String(Number(millions.toFixed(2))).replace(".", ",");
+    return `${formatted} triệu`;
+  }
+  if (amount >= 1_000 && amount % 1_000 === 0) {
+    return `${amount / 1_000}k`;
+  }
+  return formatVnd(amount);
+}
+
 function formatViolationMessage(args: {
   displayName?: string | null;
   existing: AccountPurchaseUsage;
-  incomingHasBox: boolean;
   hasBox: boolean;
   limits: PurchaseLimitSpec;
   incomingQuantity: number;
   incomingValue: number;
-  remainingQuantity: number;
-  remainingValue: number;
 }): string {
-  const { displayName, existing, incomingHasBox, hasBox, limits, incomingQuantity, incomingValue, remainingQuantity, remainingValue } = args;
+  const { displayName, existing, hasBox, limits, incomingQuantity, incomingValue } = args;
   const cleanName = displayName?.trim();
-  const who = cleanName ? `Tài khoản ${cleanName}` : "Tài khoản này";
-  const boxNote = hasBox ? " (áp dụng rule Box thẻ)" : "";
 
   if (existing.quantity > 0) {
-    if (!existing.hasBox && incomingHasBox && existing.quantity >= limits.maxQuantity) {
-      return `${who} đã đặt ${existing.quantity} món (${formatVnd(existing.value)}). Đơn có Box thẻ chỉ được tối đa ${limits.maxQuantity} món (${formatVnd(limits.maxValue)}) nên không thể thêm Box thẻ vào tài khoản này nữa.`;
-    }
-    if (remainingQuantity === 0 || remainingValue === 0) {
-      return `${who} đã đặt ${existing.quantity}/${limits.maxQuantity} món (${formatVnd(existing.value)}/${formatVnd(limits.maxValue)})${boxNote}, đã đạt giới hạn của đợt này và không thể đặt thêm.`;
-    }
-    return `${who} đã đặt ${existing.quantity}/${limits.maxQuantity} món (${formatVnd(existing.value)}/${formatVnd(limits.maxValue)})${boxNote}. Bạn chỉ có thể thêm ${remainingQuantity} món nữa, tối đa ${formatVnd(remainingValue)}.`;
+    const who = cleanName ? `tài khoản ${cleanName}` : "tài khoản này";
+    return `Đơn này chưa đúng rule mua hàng của ${who}. Bạn xem lại Rule mua hàng ở trên giúp shop nhé.`;
   }
 
+  const limitText = `${limits.maxQuantity} món, tổng tiền tối đa ${formatShortLimit(limits.maxValue)}`;
+  const currentText = `(hiện chọn ${incomingQuantity} món, ${formatVnd(incomingValue)})`;
   if (hasBox) {
-    return `Đơn có Box thẻ chỉ được tối đa ${limits.maxQuantity} món và ${formatVnd(limits.maxValue)} (hiện chọn ${incomingQuantity} món, ${formatVnd(incomingValue)}).`;
+    return `Đơn có Box thẻ chỉ được tối đa ${limitText} ${currentText}.`;
   }
-  return `Mỗi tài khoản Threads chỉ được mua tối đa ${limits.maxQuantity} món và ${formatVnd(limits.maxValue)} (hiện chọn ${incomingQuantity} món, ${formatVnd(incomingValue)}).`;
+  return `Mỗi tài khoản Threads chỉ được mua tối đa ${limitText} ${currentText}.`;
 }

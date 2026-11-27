@@ -141,8 +141,7 @@ describe("enforcePostInsertPurchaseLimit", () => {
 
     expect(err).toBeInstanceOf(BusinessError);
     expect(err.status).toBe(409);
-    expect(err.message).toContain("4/5 món");
-    expect(err.message).toContain("320.000đ");
+    expect(err.message).toContain("chưa đúng rule mua hàng");
     expect(cancelOrder).toHaveBeenCalledTimes(1);
     expect(cancelOrder).toHaveBeenCalledWith(err.message);
   });
@@ -158,8 +157,7 @@ describe("enforcePostInsertPurchaseLimit", () => {
 
     expect(err).toBeInstanceOf(BusinessError);
     expect(err.status).toBe(409);
-    expect(err.message).toContain("1/3 món");
-    expect(err.message).toContain("400.000đ");
+    expect(err.message).toContain("chưa đúng rule mua hàng");
     expect(cancelOrder).toHaveBeenCalledTimes(1);
   });
 });
