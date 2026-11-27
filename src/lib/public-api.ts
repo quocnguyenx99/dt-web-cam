@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { normalizeName } from "@shared/normalize";
 import type { PublicCampaign, PublicOrder, PublicProduct, PublicPurchaseUsage, PublicShopInfo } from "@shared/types";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 
 export function usePublicShop() {
   return useQuery({ queryKey: ["public", "shop"], queryFn: () => api<PublicShopInfo>("/api/public/shop"), staleTime: 60_000 });
@@ -60,6 +61,9 @@ export interface SavedOrder {
 }
 
 const MY_ORDERS = "my-orders";
+export const MAX_HOME_SAVED_ORDERS = 5;
+
+export type SavedOrderCheckStatus = "valid" | "not_found" | "error";
 
 export function getMyOrders(): SavedOrder[] {
   try {
@@ -77,4 +81,78 @@ export function rememberOrder(order: SavedOrder) {
   } catch {
     // không lưu được thì khách vẫn còn link bill
   }
+}
+
+export function classifySavedOrderError(err: unknown): Exclude<SavedOrderCheckStatus, "valid"> {
+  return err instanceof ApiError && err.status === 404 ? "not_found" : "error";
+}
+
+export function reconcileSavedOrders(
+  orders: SavedOrder[],
+  statuses: ReadonlyMap<number, SavedOrderCheckStatus>,
+): { kept: SavedOrder[]; verified: SavedOrder[]; prunedCodes: number[] } {
+  const kept: SavedOrder[] = [];
+  const verified: SavedOrder[] = [];
+  const prunedCodes: number[] = [];
+
+  for (const order of orders) {
+    const status = statuses.get(order.code) ?? "error";
+    if (status === "not_found") {
+      prunedCodes.push(order.code);
+      continue;
+    }
+    kept.push(order);
+    if (status === "valid") {
+      verified.push(order);
+    }
+  }
+
+  return { kept, verified, prunedCodes };
+}
+
+export function removeMyOrders(codes: Iterable<number>): SavedOrder[] {
+  const drop = new Set(codes);
+  if (drop.size === 0) return getMyOrders();
+  const next = getMyOrders().filter((o) => !drop.has(o.code));
+  try {
+    localStorage.setItem(MY_ORDERS, JSON.stringify(next));
+  } catch {
+    // bỏ qua nếu trình duyệt chặn storage
+  }
+  return next;
+}
+
+export async function verifyAndPruneMyOrders(): Promise<SavedOrder[]> {
+  const saved = getMyOrders();
+  if (saved.length === 0) return [];
+
+  const entries = await Promise.all(
+    saved.map(async (order): Promise<[number, SavedOrderCheckStatus]> => {
+      try {
+        await api<PublicOrder>(`/api/public/orders/${order.code}?k=${encodeURIComponent(order.accessKey)}`);
+        return [order.code, "valid"];
+      } catch (err) {
+        return [order.code, classifySavedOrderError(err)];
+      }
+    }),
+  );
+
+  const statuses = new Map<number, SavedOrderCheckStatus>(entries);
+  const { verified, prunedCodes } = reconcileSavedOrders(saved, statuses);
+  if (prunedCodes.length > 0) {
+    removeMyOrders(prunedCodes);
+  }
+  return verified.slice(0, MAX_HOME_SAVED_ORDERS);
+}
+
+export function useVerifiedMyOrders() {
+  const [initialSaved] = useState(getMyOrders);
+  const signature = initialSaved.map((o) => `${o.code}:${o.accessKey}`).join(",");
+  return useQuery({
+    queryKey: ["public", "my-orders", signature],
+    queryFn: verifyAndPruneMyOrders,
+    enabled: initialSaved.length > 0,
+    staleTime: 0,
+    retry: false,
+  });
 }

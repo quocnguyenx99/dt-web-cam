@@ -1,17 +1,17 @@
 import { MapPinIcon, ReceiptTextIcon, SearchIcon, ShoppingBagIcon } from "lucide-react";
-import { useMemo } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { PublicShell } from "@/components/public/public-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatTime } from "@/lib/format";
-import { billPath, getMyOrders, usePublicCampaigns, usePublicShop } from "@/lib/public-api";
+import { billPath, MAX_HOME_SAVED_ORDERS, usePublicCampaigns, usePublicShop, useVerifiedMyOrders } from "@/lib/public-api";
 import { cn } from "@/lib/utils";
 
 export default function HomePage() {
   const [params] = useSearchParams();
   const shop = usePublicShop();
   const campaigns = usePublicCampaigns();
-  const myOrders = useMemo(getMyOrders, []);
+  const verifiedOrders = useVerifiedMyOrders();
+  const myOrders = verifiedOrders.data ?? [];
 
   // Link tra cứu cũ dạng /?name=…
   const legacyName = params.get("name");
@@ -75,7 +75,7 @@ export default function HomePage() {
         <section className="flex flex-col gap-2">
           <h2 className="font-display text-lg font-bold">Đơn bạn đã đặt trên máy này</h2>
           <ul className="flex flex-col gap-2">
-            {myOrders.slice(0, 5).map((o) => (
+            {myOrders.slice(0, MAX_HOME_SAVED_ORDERS).map((o) => (
               <li key={o.code}>
                 <Link to={billPath(o.code, o.accessKey)} className="flex min-h-12 items-center gap-3 rounded-2xl border bg-card px-4 py-3 hover:bg-accent">
                   <ReceiptTextIcon className="size-5 text-[var(--action-strong)]" />
