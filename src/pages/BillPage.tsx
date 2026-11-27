@@ -1,4 +1,4 @@
-import { CameraIcon, HomeIcon, Loader2Icon, MessageCircleIcon } from "lucide-react";
+import { CameraIcon, HomeIcon, Loader2Icon, MessageCircleIcon, ReceiptTextIcon, SparklesIcon } from "lucide-react";
 import { type CSSProperties, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -50,7 +50,9 @@ export default function BillPage() {
         <Skeleton className="h-[32rem] rounded-3xl" />
       ) : !bill.data ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <img src="/brand/bunny-wave.svg" alt="" width={72} height={72} className="size-[72px]" />
+          <span className="flex size-14 items-center justify-center rounded-full bg-pink text-[var(--profile-ink)]" aria-hidden="true">
+            <ReceiptTextIcon className="size-7" />
+          </span>
           <p className="font-display text-xl font-bold">Không mở được bill này</p>
           <p className="text-[var(--reading-muted)]">Link có thể bị thiếu. Bạn tra cứu bằng số đơn và tên social nhé.</p>
           <Button asChild className="min-h-11 bg-[var(--action-strong)] text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950]">
@@ -62,13 +64,12 @@ export default function BillPage() {
           {justPlaced && (
             <div className="profile-enter relative flex items-center gap-3 rounded-[24px] border border-border bg-pink/60 px-4 py-3.5">
               <div className="relative shrink-0">
-                <img
-                  src="/brand/bunny-cheer.svg"
-                  alt=""
-                  width={72}
-                  height={72}
-                  className="profile-settle size-16 min-[360px]:size-[72px]"
-                />
+                <span
+                  aria-hidden="true"
+                  className="profile-settle flex size-14 items-center justify-center rounded-full border-2 border-white bg-[#fff2f6] text-[var(--action-strong)] shadow-[0_3px_0_#a8305b19]"
+                >
+                  <SparklesIcon className="size-7" />
+                </span>
                 <div className="success-confetti absolute inset-0 flex items-center justify-center" aria-hidden="true">
                   {CONFETTI_PIECES.map((piece, i) => (
                     <span

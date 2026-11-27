@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { AlertTriangleIcon, ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, SearchIcon, StoreIcon, TicketIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, SearchIcon, ShoppingBagIcon, SparklesIcon, StoreIcon, TicketIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -150,7 +150,9 @@ export default function OrderPage() {
     return (
       <PublicShell title="Đặt hàng">
         <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <img src="/brand/bunny-wave.svg" alt="" width={72} height={72} className="size-[72px]" />
+          <span className="flex size-14 items-center justify-center rounded-full bg-pink text-[var(--profile-ink)]" aria-hidden="true">
+            <ShoppingBagIcon className="size-7" />
+          </span>
           <p className="font-display text-xl font-bold">Shop đã ngừng nhận đơn</p>
           <p className="text-[var(--reading-muted)]">Bạn vẫn có thể tra cứu đơn đã đặt.</p>
           <Button asChild variant="outline" className="min-h-11">
@@ -265,21 +267,17 @@ function PickStep({
           aria-labelledby="rules-heading"
           className="relative rounded-[20px] border border-[var(--rules-line)] bg-[var(--rules-surface)] px-3.5 py-3"
         >
-          <h2 id="rules-heading" className="pr-[58px] font-display text-[19px] leading-[1.1] font-extrabold text-plum">
-            {parsedRules.heading}
-          </h2>
-          <img
-            src="/brand/bunny-peek.svg"
-            alt=""
-            width={59}
-            height={59}
-            className="pointer-events-none absolute top-[1px] -right-[3px] size-[59px]"
-          />
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="rules-heading" className="font-display text-[19px] leading-[1.1] font-extrabold text-plum">
+              {parsedRules.heading}
+            </h2>
+            <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pink px-2.5 py-0.5 text-[11px] font-bold text-[var(--profile-ink)]">
+              ✦ Lưu ý
+            </span>
+          </div>
           <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-plum marker:text-[var(--action-strong)]">
             {parsedRules.bullets.map((line, idx) => (
-              <li key={idx} className={idx === 0 ? "pr-11" : undefined}>
-                {line}
-              </li>
+              <li key={idx}>{line}</li>
             ))}
           </ul>
         </aside>
@@ -310,7 +308,9 @@ function PickStep({
         </div>
       ) : (
         <div className="flex flex-col items-center gap-2 py-10 text-center text-[var(--reading-muted)]">
-          <img src="/brand/bunny-wave.svg" alt="" width={64} height={64} className="size-16" />
+          <span className="flex size-12 items-center justify-center rounded-full bg-lavender text-info" aria-hidden="true">
+            <SparklesIcon className="size-6" />
+          </span>
           <p>{products?.length ? "Không có món phù hợp" : "Shop chưa đăng món nào cho đợt này"}</p>
         </div>
       )}
@@ -662,13 +662,13 @@ function InfoStep({
       </div>
 
       <section className="flex flex-col gap-2 rounded-3xl border border-border bg-card p-3.5">
-        <figure data-slot="threads-example" className="overflow-hidden rounded-[14px]">
+        <figure data-slot="threads-example" className="overflow-hidden rounded-[14px] bg-[#0e0e0e]">
           <img
-            src="/brand/threads-example.svg"
-            alt="Ví dụ: tên Threads raspberrycardinal nằm ngay dưới tên hiển thị Nirvana."
-            width={356}
-            height={196}
-            className="h-auto w-full"
+            src="/brand/threads-name-example.png"
+            alt="Ví dụ trên Threads: tên Threads raspberrycardinal được đóng khung đỏ nằm ngay dưới tên hiển thị Nirvana."
+            width={1080}
+            height={214}
+            className="block h-auto w-full"
           />
         </figure>
         <div className="grid gap-1.5">
