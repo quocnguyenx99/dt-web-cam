@@ -12,7 +12,7 @@ import {
 } from "@shared/fulfillment";
 import { normalizeName } from "@shared/normalize";
 import { calcTotals } from "@shared/pricing";
-import { EMPTY_PURCHASE_USAGE, evaluatePurchaseRules } from "@shared/purchase-rules";
+import { EMPTY_PURCHASE_USAGE, evaluatePurchaseRules, usageFromPublicQuota } from "@shared/purchase-rules";
 import type { PublicOrderInput } from "@shared/schemas";
 import type { PublicOrderCreated, PublicProduct } from "@shared/types";
 import { ProductImage } from "@/components/order-bits";
@@ -583,7 +583,14 @@ function InfoStep({
   }, [fulfillment, nowMs]);
 
   const usageQuery = usePublicPurchaseUsage(campaignId, debouncedName);
-  const existingUsage = usageQuery.data ?? EMPTY_PURCHASE_USAGE;
+  const existingUsage = useMemo(
+    () => (usageQuery.data ? usageFromPublicQuota(usageQuery.data) : EMPTY_PURCHASE_USAGE),
+    [usageQuery.data],
+  );
+  const hasUsedQuota =
+    !!usageQuery.data &&
+    (usageQuery.data.remainingQuantity < usageQuery.data.maxQuantity ||
+      usageQuery.data.remainingValue < usageQuery.data.maxValue);
   const purchaseRuleCheck = useMemo(
     () =>
       evaluatePurchaseRules(
@@ -604,7 +611,7 @@ function InfoStep({
     setNowMs(submitNow);
 
     const nextErrors: Record<string, string> = {};
-    if (!socialName.trim()) nextErrors.socialName = "Nhập tên Threads để shop nhận ra bạn";
+    if (!normalizeName(socialName)) nextErrors.socialName = "Nhập tên Threads để shop nhận ra bạn";
     if (!fulfillment) {
       nextErrors.fulfillment = "Vui lòng chọn cách nhận hàng";
     } else if (!isFulfillmentAvailable(fulfillment, submitNow)) {
@@ -708,14 +715,16 @@ function InfoStep({
           Nhớ nhập đúng tên Threads bạn dùng nhắn tin với shop để shop tìm được đơn.
         </p>
 
-        {debouncedName && usageQuery.data && usageQuery.data.orderCount > 0 && (
+        {debouncedName && usageQuery.data && hasUsedQuota && (
           <div className="mt-1 rounded-2xl bg-muted/70 px-3 py-2 text-xs text-foreground">
             Tài khoản này đã đặt{" "}
             <b className="tabular-nums">
-              {usageQuery.data.quantity}/{usageQuery.data.maxQuantity} món
+              {existingUsage.quantity}/{usageQuery.data.maxQuantity} món
             </b>{" "}
-            (<b className="tabular-nums">{formatVnd(usageQuery.data.value)}</b>/{formatVnd(usageQuery.data.maxValue)}
-            {usageQuery.data.hasBox ? ", rule Box thẻ" : ""}).
+            — còn đặt được{" "}
+            <b className="tabular-nums">{usageQuery.data.remainingQuantity} món</b> (tối đa{" "}
+            <b className="tabular-nums">{formatVnd(usageQuery.data.remainingValue)}</b>/{formatVnd(usageQuery.data.maxValue)}
+            {existingUsage.hasBox ? ", rule Box thẻ" : ""}).
           </div>
         )}
 

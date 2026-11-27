@@ -328,6 +328,8 @@ function describeEvent(e: OrderEvent): string {
       return `Tự chuyển "Chưa thu" vì thêm món (đã thu ${formatVnd(Number(e.fromValue))}, cần thu thêm ${formatVnd(Number(e.toValue))})`;
     case "cancel":
       return "Huỷ đơn";
+    case "auto_cancel_limit":
+      return e.toValue ? `Tự huỷ do vượt giới hạn mua: ${e.toValue}` : "Tự huỷ do vượt giới hạn mua";
     case "restore":
       return "Khôi phục đơn";
     case "items":

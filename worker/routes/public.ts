@@ -31,6 +31,7 @@ import {
 } from "../lib/db";
 import {
   BusinessError,
+  enforcePostInsertPurchaseLimit,
   maskAddress,
   maskPhone,
   resolveItems,
@@ -149,16 +150,23 @@ export const publicRoutes = new Hono<AppEnv>()
       .orderBy(asc(products.collection), asc(products.name), asc(products.id));
     return c.json<PublicProduct[]>(rows);
   })
-  /** Kiểm tra hạn mức đã dùng của 1 tài khoản Threads trong đợt (chỉ trả số lượng/giá trị, không trả chi tiết đơn hay PII). */
+  /** Kiểm tra hạn mức còn lại của 1 tài khoản Threads trong đợt đang mở (chỉ trả max & remaining, không lộ lịch sử đơn hay PII). */
   .get("/campaigns/:id/usage", async (c) => {
-    const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn kiểm tra quá nhanh, vui lòng đợi một chút");
+    const blocked = await limited(c, c.env.USAGE_LIMITER, "Bạn kiểm tra quá nhanh, vui lòng đợi một chút");
     if (blocked) return blocked;
     const campaignId = parseId(c.req.param("id"));
     if (!campaignId) return c.json({ error: "Không tìm thấy đợt bán" }, 404);
 
-    const rawName = (c.req.query("name") ?? "").slice(0, 100);
-    const nameNormalized = normalizeName(cleanDisplayName(rawName));
     const db = c.var.db;
+    const campaign = await db
+      .select({ id: campaigns.id, isOpen: campaigns.isOpen })
+      .from(campaigns)
+      .where(eq(campaigns.id, campaignId))
+      .get();
+    if (!campaign || !campaign.isOpen) return c.json({ error: "Không tìm thấy đợt bán" }, 404);
+
+    const rawName = (c.req.query("name") ?? "").slice(0, 100);
+    const nameNormalized = normalizeName(rawName);
 
     let usage = EMPTY_PURCHASE_USAGE;
     if (nameNormalized) {
@@ -174,10 +182,6 @@ export const publicRoutes = new Hono<AppEnv>()
 
     const limits = getLimitsForBoxState(usage.hasBox);
     return c.json<PublicPurchaseUsage>({
-      quantity: usage.quantity,
-      value: usage.value,
-      hasBox: usage.hasBox,
-      orderCount: usage.orderCount,
       maxQuantity: limits.maxQuantity,
       maxValue: limits.maxValue,
       remainingQuantity: Math.max(0, limits.maxQuantity - usage.quantity),
@@ -214,15 +218,13 @@ export const publicRoutes = new Hono<AppEnv>()
 
     const socialName = cleanDisplayName(input.socialName);
     const nameNormalized = normalizeName(socialName);
+    if (!nameNormalized) throw new BusinessError("Nhập tên Threads hợp lệ để shop nhận ra bạn", 400);
     let customer = await db.select().from(customers).where(eq(customers.nameNormalized, nameNormalized)).get();
 
     const { items } = resolveItems([], input.items, productMap, now);
+    const incomingLines = items.map((i) => ({ quantity: i.quantity, unitPrice: i.unitPrice, kind: i.productKind }));
     const existingUsage = customer ? await getAccountCampaignUsage(db, campaign.id, customer.id) : EMPTY_PURCHASE_USAGE;
-    const ruleCheck = evaluatePurchaseRules(
-      existingUsage,
-      items.map((i) => ({ quantity: i.quantity, unitPrice: i.unitPrice, kind: i.productKind })),
-      socialName,
-    );
+    const ruleCheck = evaluatePurchaseRules(existingUsage, incomingLines, socialName);
     if (!ruleCheck.ok) {
       throw new BusinessError(ruleCheck.message!, 409);
     }
@@ -264,6 +266,24 @@ export const publicRoutes = new Hono<AppEnv>()
       db.insert(orderItems).values(itemInsertValues(order.id, items)),
       db.insert(orderEvents).values(eventRows(order.id, "Khách tự đặt", [{ action: "create", fromValue: null, toValue: null }], now)),
     ]);
+
+    // Hậu kiểm hạn mức ngay sau khi chèn để chặn vượt quota khi có 2 request chạy đồng thời
+    const usageExcludingCurrent = await getAccountCampaignUsage(db, campaign.id, customer.id, order.id);
+    await enforcePostInsertPurchaseLimit({
+      usageExcludingCurrent,
+      incomingItems: incomingLines,
+      socialName,
+      cancelOrder: async (reason) => {
+        const cancelNow = Date.now();
+        await db.batch([
+          db.update(orders).set({ cancelledAt: cancelNow, updatedAt: cancelNow }).where(eq(orders.id, order.id)),
+          db
+            .insert(orderEvents)
+            .values(eventRows(order.id, "Hệ thống", [{ action: "auto_cancel_limit", fromValue: null, toValue: reason }], cancelNow)),
+        ]);
+      },
+    });
+
     return c.json<PublicOrderCreated>({ code: order.code, accessKey: order.accessKey }, 201);
   })
   /** Mở bill từ link (có mã ẩn ?k=). */
@@ -282,10 +302,12 @@ export const publicRoutes = new Hono<AppEnv>()
     const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại");
     if (blocked) return blocked;
     const { code, name } = c.req.valid("json");
+    const nameNormalized = normalizeName(name);
+    if (!nameNormalized) return c.json({ error: NOT_FOUND }, 404);
     const db = c.var.db;
     const [summary] = await findOrderSummaries(
       db,
-      and(eq(orders.code, code), eq(customers.nameNormalized, normalizeName(name))),
+      and(eq(orders.code, code), eq(customers.nameNormalized, nameNormalized)),
       "desc",
       1,
     );
@@ -297,12 +319,10 @@ export const publicRoutes = new Hono<AppEnv>()
   .post("/lookup", validate("json", lookupSchema), async (c) => {
     const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại");
     if (blocked) return blocked;
+    const nameNormalized = normalizeName(c.req.valid("json").name);
+    if (!nameNormalized) return c.json({ error: "Không tìm thấy đơn hàng với tên này" }, 404);
     const db = c.var.db;
-    const customer = await db
-      .select()
-      .from(customers)
-      .where(eq(customers.nameNormalized, normalizeName(c.req.valid("json").name)))
-      .get();
+    const customer = await db.select().from(customers).where(eq(customers.nameNormalized, nameNormalized)).get();
     if (!customer) return c.json({ error: "Không tìm thấy đơn hàng với tên này" }, 404);
 
     const summaries = await findOrderSummaries(db, eq(orders.customerId, customer.id), "desc", 100);

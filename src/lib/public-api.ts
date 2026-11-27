@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { normalizeName } from "@shared/normalize";
 import type { PublicCampaign, PublicOrder, PublicProduct, PublicPurchaseUsage, PublicShopInfo } from "@shared/types";
 import { api } from "./api";
 
@@ -26,12 +27,12 @@ export function usePublicProducts(campaignId: number | undefined) {
 }
 
 export function usePublicPurchaseUsage(campaignId: number | undefined, socialName: string) {
-  const trimmed = socialName.trim();
+  const normalized = normalizeName(socialName);
   return useQuery({
-    queryKey: ["public", "usage", campaignId, trimmed.toLowerCase()],
+    queryKey: ["public", "usage", campaignId, normalized],
     queryFn: () =>
-      api<PublicPurchaseUsage>(`/api/public/campaigns/${campaignId}/usage?name=${encodeURIComponent(trimmed)}`),
-    enabled: !!campaignId && trimmed.length > 0,
+      api<PublicPurchaseUsage>(`/api/public/campaigns/${campaignId}/usage?name=${encodeURIComponent(socialName.trim())}`),
+    enabled: !!campaignId && normalized.length > 0,
     staleTime: 15_000,
     retry: false,
   });

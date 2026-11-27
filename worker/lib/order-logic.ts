@@ -1,6 +1,7 @@
 import type { FeeMode, OrderStatus, PaymentMethod, PaymentStatus, ProductKind, PublicFulfillment } from "../../shared/constants";
 import { getExpiredFulfillmentMessage, isFulfillmentAvailable } from "../../shared/fulfillment";
 import { calcTotals } from "../../shared/pricing";
+import { type AccountPurchaseUsage, type CartPurchaseLine, evaluatePurchaseRules } from "../../shared/purchase-rules";
 import type { OrderLineInput, OrderStateInput } from "../../shared/schemas";
 
 /** Logic nghiệp vụ thuần (không đụng DB) để dễ test. */
@@ -48,6 +49,24 @@ export function productDisplayName(p: Pick<ProductRef, "name" | "variant">): str
 export function validatePublicFulfillment(fulfillment: PublicFulfillment, nowMs: number): void {
   if (!isFulfillmentAvailable(fulfillment, nowMs)) {
     throw new BusinessError(getExpiredFulfillmentMessage(fulfillment), 409);
+  }
+}
+
+/**
+ * Kiểm tra lại hạn mức mua ngay sau khi chèn đơn (chống race condition khi 2 request chạy song song).
+ * Nếu tổng usage (các đơn khác đã lưu + đơn vừa chèn) vượt rule → tự huỷ đơn vừa tạo và trả lỗi 409.
+ */
+export async function enforcePostInsertPurchaseLimit(args: {
+  usageExcludingCurrent: AccountPurchaseUsage;
+  incomingItems: CartPurchaseLine[];
+  socialName: string;
+  cancelOrder: (reason: string) => Promise<void>;
+}): Promise<void> {
+  const recheck = evaluatePurchaseRules(args.usageExcludingCurrent, args.incomingItems, args.socialName);
+  if (!recheck.ok) {
+    const message = recheck.message ?? "Đơn hàng vượt giới hạn mua của đợt này";
+    await args.cancelOrder(message);
+    throw new BusinessError(message, 409);
   }
 }
 

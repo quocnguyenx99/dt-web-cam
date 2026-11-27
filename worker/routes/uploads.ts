@@ -1,19 +1,22 @@
 import { Hono } from "hono";
+import { detectImageType } from "../lib/image-magic";
 import type { AppEnv } from "../types";
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const EXT: Record<string, string> = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png" };
 
 export const uploadRoutes = new Hono<AppEnv>().post("/", async (c) => {
   const body = await c.req.parseBody();
   const file = body.file;
   if (!(file instanceof File)) return c.json({ error: "Thiếu file ảnh" }, 400);
-  const ext = EXT[file.type];
-  if (!ext) return c.json({ error: "Chỉ hỗ trợ ảnh WebP, JPEG, PNG" }, 400);
+  if (file.size === 0) return c.json({ error: "File ảnh rỗng" }, 400);
   if (file.size > MAX_BYTES) return c.json({ error: "Ảnh quá lớn (tối đa 5MB)" }, 400);
 
-  const key = `products/${crypto.randomUUID()}.${ext}`;
-  await c.env.IMAGES.put(key, file.stream(), { httpMetadata: { contentType: file.type } });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const detected = detectImageType(bytes);
+  if (!detected) return c.json({ error: "Chỉ hỗ trợ ảnh JPEG, PNG, WebP, GIF hợp lệ" }, 400);
+
+  const key = `products/${crypto.randomUUID()}.${detected.ext}`;
+  await c.env.IMAGES.put(key, bytes, { httpMetadata: { contentType: detected.contentType } });
   return c.json({ key }, 201);
 });
 

@@ -52,6 +52,7 @@ export const customerRoutes = new Hono<AppEnv>()
     const input = c.req.valid("json");
     const socialName = cleanDisplayName(input.socialName);
     const nameNormalized = normalizeName(socialName);
+    if (!nameNormalized) return c.json({ error: "Nhập social name hợp lệ" }, 400);
     const db = c.var.db;
     const existing = await db.select().from(customers).where(eq(customers.nameNormalized, nameNormalized)).get();
     if (existing) {
@@ -73,6 +74,7 @@ export const customerRoutes = new Hono<AppEnv>()
     const input = c.req.valid("json");
     const socialName = cleanDisplayName(input.socialName);
     const nameNormalized = normalizeName(socialName);
+    if (!nameNormalized) return c.json({ error: "Nhập social name hợp lệ" }, 400);
     const db = c.var.db;
     const clash = await db
       .select({ id: customers.id })

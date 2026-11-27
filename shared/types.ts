@@ -207,12 +207,8 @@ export interface PublicProduct {
   soldOut: boolean;
 }
 
-/** Số liệu đã dùng theo rule mua hàng (chỉ trả số lượng/giá trị, không lộ chi tiết đơn hay PII). */
+/** Hạn mức mua còn lại (chỉ trả giới hạn và phần còn lại, không lộ số đơn hay chi tiết tài khoản). */
 export interface PublicPurchaseUsage {
-  quantity: number;
-  value: number;
-  hasBox: boolean;
-  orderCount: number;
   maxQuantity: number;
   maxValue: number;
   remainingQuantity: number;

@@ -66,17 +66,17 @@ export const campaignRoutes = new Hono<AppEnv>()
     const oldPhotos = pickupPhotos !== undefined ? ((await findCampaignPickupPhotos(db, [current.id])).get(current.id) ?? []) : [];
     const pickupImageKey = pickupPhotos !== undefined ? (pickupPhotos[0]?.imageKey ?? null) : input.pickupImageKey;
 
-    const row = await db
+    const updateCampaign = db
       .update(campaigns)
       .set({ ...input, pickupImageKey, updatedAt: Date.now() })
       .where(eq(campaigns.id, current.id))
-      .returning()
-      .get();
+      .returning();
 
+    let row: typeof campaigns.$inferSelect | undefined;
     if (pickupPhotos !== undefined) {
-      await db.delete(campaignPickupPhotos).where(eq(campaignPickupPhotos.campaignId, current.id));
+      const deletePhotos = db.delete(campaignPickupPhotos).where(eq(campaignPickupPhotos.campaignId, current.id));
       if (pickupPhotos.length) {
-        await db.insert(campaignPickupPhotos).values(
+        const insertPhotos = db.insert(campaignPickupPhotos).values(
           pickupPhotos.map((p, idx) => ({
             campaignId: current.id,
             imageKey: p.imageKey,
@@ -84,9 +84,18 @@ export const campaignRoutes = new Hono<AppEnv>()
             sortOrder: idx,
           })),
         );
+        const [updatedRows] = await db.batch([updateCampaign, deletePhotos, insertPhotos]);
+        row = updatedRows[0];
+      } else {
+        const [updatedRows] = await db.batch([updateCampaign, deletePhotos]);
+        row = updatedRows[0];
       }
+    } else {
+      row = await updateCampaign.get();
     }
+    if (!row) return c.json({ error: "Không tìm thấy đợt bán" }, 404);
 
+    // Chỉ dọn ảnh R2 sau khi batch cập nhật DB đã thành công
     const keysToCheck = new Set<string>();
     if (current.pickupImageKey && current.pickupImageKey !== row.pickupImageKey) keysToCheck.add(current.pickupImageKey);
     const nextPhotoKeys = new Set((pickupPhotos ?? []).map((p) => p.imageKey));

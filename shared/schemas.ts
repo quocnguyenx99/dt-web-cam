@@ -10,6 +10,7 @@ import {
   PUBLIC_FULFILLMENTS,
   STOCK_LOCATIONS,
 } from "./constants";
+import { normalizeName } from "./normalize";
 
 const money = z.coerce.number().int("Phải là số nguyên").min(0, "Không được âm").max(1_000_000_000);
 const optionalText = (max: number) =>
@@ -20,6 +21,15 @@ const optionalText = (max: number) =>
     .optional()
     .nullable()
     .transform((v) => (v ? v : null));
+
+/** Key ảnh tải lên R2 luôn nằm trong thư mục `products/` với đuôi ảnh hợp lệ. */
+export const UPLOAD_IMAGE_KEY_RE = /^products\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)$/i;
+export const uploadImageKeySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(UPLOAD_IMAGE_KEY_RE, "Mã ảnh không hợp lệ");
 
 export const DEFAULT_PURCHASE_RULES = [
   "🐰 Rule mua hàng",
@@ -45,7 +55,7 @@ export const trackSchema = z.object({
 
 export const pickupPhotoInputSchema = z.object({
   id: z.number().int().positive().optional(),
-  imageKey: z.string().trim().min(1).max(200),
+  imageKey: uploadImageKeySchema,
   caption: optionalText(200),
 });
 export type PickupPhotoInput = z.input<typeof pickupPhotoInputSchema>;
@@ -80,7 +90,12 @@ export const productInputSchema = z.object({
 export type ProductInput = z.input<typeof productInputSchema>;
 
 export const customerInputSchema = z.object({
-  socialName: z.string().trim().min(1, "Nhập social name").max(100),
+  socialName: z
+    .string()
+    .trim()
+    .min(1, "Nhập social name")
+    .max(100)
+    .refine((v) => normalizeName(v).length > 0, "Nhập social name hợp lệ"),
   platform: z.enum(PLATFORMS).optional().nullable(),
   note: optionalText(300),
 });
@@ -145,7 +160,12 @@ export type UpdateOrderInput = z.input<typeof updateOrderSchema>;
 /** Khách tự đặt hàng trên web (chỉ cho chọn các hình thức nhận công khai). */
 export const publicOrderSchema = z.object({
   campaignId: z.number().int().positive(),
-  socialName: z.string().trim().min(1, "Nhập tên Threads để shop nhận ra bạn").max(100),
+  socialName: z
+    .string()
+    .trim()
+    .min(1, "Nhập tên Threads để shop nhận ra bạn")
+    .max(100)
+    .refine((v) => normalizeName(v).length > 0, "Nhập tên Threads hợp lệ để shop nhận ra bạn"),
   platform: z.enum(PLATFORMS).nullable().optional(),
   items: z
     .array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().min(1).max(99) }))

@@ -1,5 +1,6 @@
 import type { ProductKind } from "./constants";
 import { formatVnd } from "./pricing";
+import type { PublicPurchaseUsage } from "./types";
 
 /** Giới hạn mua hàng tập trung 1 nơi (mỗi tài khoản Threads / mỗi đợt bán). */
 export const PURCHASE_LIMITS = {
@@ -61,6 +62,22 @@ export interface PurchaseRuleResult {
 
 export function getLimitsForBoxState(hasBox: boolean): PurchaseLimitSpec {
   return hasBox ? PURCHASE_LIMITS.withBox : PURCHASE_LIMITS.normal;
+}
+
+/** Suy ra usage nội bộ từ phản hồi hạn mức tối giản của API công khai (suy luận rule Box từ cặp maxQuantity/maxValue). */
+export function usageFromPublicQuota(quota: PublicPurchaseUsage): AccountPurchaseUsage {
+  const hasBox =
+    quota.maxQuantity === PURCHASE_LIMITS.withBox.maxQuantity &&
+    quota.maxValue === PURCHASE_LIMITS.withBox.maxValue;
+  const quantity = Math.max(0, quota.maxQuantity - quota.remainingQuantity);
+  const value = Math.max(0, quota.maxValue - quota.remainingValue);
+  const usedAny = quota.remainingQuantity < quota.maxQuantity || quota.remainingValue < quota.maxValue;
+  return {
+    quantity,
+    value,
+    hasBox,
+    orderCount: usedAny ? 1 : 0,
+  };
 }
 
 export function evaluatePurchaseRules(

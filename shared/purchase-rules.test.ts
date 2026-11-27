@@ -4,6 +4,7 @@ import {
   EMPTY_PURCHASE_USAGE,
   evaluatePurchaseRules,
   PURCHASE_LIMITS,
+  usageFromPublicQuota,
 } from "./purchase-rules";
 
 describe("purchase rules", () => {
@@ -152,6 +153,33 @@ describe("purchase rules", () => {
       expect(r.ok).toBe(true);
       expect(r.totalQuantity).toBe(5);
       expect(r.totalValue).toBe(600_000);
+    });
+  });
+
+  describe("usageFromPublicQuota", () => {
+    it("infers normal mode and unused state when remaining === max", () => {
+      expect(
+        usageFromPublicQuota({ maxQuantity: 5, maxValue: 800_000, remainingQuantity: 5, remainingValue: 800_000 }),
+      ).toEqual({ quantity: 0, value: 0, hasBox: false, orderCount: 0 });
+    });
+
+    it("infers used amount and normal mode when remaining < max", () => {
+      expect(
+        usageFromPublicQuota({ maxQuantity: 5, maxValue: 800_000, remainingQuantity: 1, remainingValue: 320_000 }),
+      ).toEqual({ quantity: 4, value: 480_000, hasBox: false, orderCount: 1 });
+    });
+
+    it("infers box mode from box max values (3 / 1.6M)", () => {
+      const usage = usageFromPublicQuota({
+        maxQuantity: 3,
+        maxValue: 1_600_000,
+        remainingQuantity: 2,
+        remainingValue: 400_000,
+      });
+      expect(usage).toEqual({ quantity: 1, value: 1_200_000, hasBox: true, orderCount: 1 });
+      const check = evaluatePurchaseRules(usage, [{ quantity: 3, unitPrice: 100_000, kind: "merch" }], "@fan");
+      expect(check.ok).toBe(false);
+      expect(check.hasBox).toBe(true);
     });
   });
 });

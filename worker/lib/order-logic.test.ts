@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   applyStateChange,
   BusinessError,
   describeItemChanges,
+  enforcePostInsertPurchaseLimit,
   evaluateItemUpdate,
   maskAddress,
   maskPhone,
@@ -114,6 +115,52 @@ describe("validatePublicFulfillment", () => {
     expect(() => validatePublicFulfillment("concert_day4", Date.parse("2026-12-06T23:59:59+07:00"))).not.toThrow();
     expect(() => validatePublicFulfillment("concert_day4", Date.parse("2026-12-07T00:00:00+07:00"))).toThrow(BusinessError);
     expect(() => validatePublicFulfillment("sg_pickup", Date.parse("2027-01-01T00:00:00+07:00"))).not.toThrow();
+  });
+});
+
+describe("enforcePostInsertPurchaseLimit", () => {
+  it("keeps the order when post-insert usage (excluding current order) + current items stay within limits", async () => {
+    const cancelOrder = vi.fn(async () => {});
+    await enforcePostInsertPurchaseLimit({
+      usageExcludingCurrent: { quantity: 2, value: 240_000, hasBox: false, orderCount: 1 },
+      incomingItems: [{ quantity: 3, unitPrice: 120_000, kind: "pack" }],
+      socialName: "@fan",
+      cancelOrder,
+    });
+    expect(cancelOrder).not.toHaveBeenCalled();
+  });
+
+  it("auto-cancels and throws 409 when a concurrent order pushed usage over normal limit", async () => {
+    const cancelOrder = vi.fn(async () => {});
+    const err = await enforcePostInsertPurchaseLimit({
+      usageExcludingCurrent: { quantity: 4, value: 480_000, hasBox: false, orderCount: 1 },
+      incomingItems: [{ quantity: 2, unitPrice: 120_000, kind: "pack" }],
+      socialName: "@fan",
+      cancelOrder,
+    }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(BusinessError);
+    expect(err.status).toBe(409);
+    expect(err.message).toContain("4/5 món");
+    expect(err.message).toContain("320.000đ");
+    expect(cancelOrder).toHaveBeenCalledTimes(1);
+    expect(cancelOrder).toHaveBeenCalledWith(err.message);
+  });
+
+  it("auto-cancels and throws 409 when a concurrent box order tightened the limit to 3 items", async () => {
+    const cancelOrder = vi.fn(async () => {});
+    const err = await enforcePostInsertPurchaseLimit({
+      usageExcludingCurrent: { quantity: 1, value: 1_200_000, hasBox: true, orderCount: 1 },
+      incomingItems: [{ quantity: 3, unitPrice: 100_000, kind: "merch" }],
+      socialName: "@fan",
+      cancelOrder,
+    }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(BusinessError);
+    expect(err.status).toBe(409);
+    expect(err.message).toContain("1/3 món");
+    expect(err.message).toContain("400.000đ");
+    expect(cancelOrder).toHaveBeenCalledTimes(1);
   });
 });
 
