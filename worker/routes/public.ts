@@ -3,8 +3,10 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { cleanDisplayName, normalizeName } from "../../shared/normalize";
 import { calcTotals } from "../../shared/pricing";
+import { EMPTY_PURCHASE_USAGE, evaluatePurchaseRules, getLimitsForBoxState } from "../../shared/purchase-rules";
 import { lookupSchema, publicOrderSchema, trackSchema } from "../../shared/schemas";
 import type {
+  CampaignPickupPhoto,
   OrderItem,
   OrderSummary,
   PublicCampaign,
@@ -12,17 +14,35 @@ import type {
   PublicOrder,
   PublicOrderCreated,
   PublicProduct,
+  PublicPurchaseUsage,
   PublicShopInfo,
 } from "../../shared/types";
 import { campaigns, customers, orderEvents, orderItems, orders, products } from "../db/schema";
-import { type DB, eventRows, findOrderItems, findOrderSummaries, getSettings, insertOrderWithNumber, itemInsertValues } from "../lib/db";
-import { BusinessError, maskAddress, maskPhone, resolveItems, validatePublicOrderProducts } from "../lib/order-logic";
+import {
+  type DB,
+  eventRows,
+  findCampaignPickupPhotos,
+  findOrderItems,
+  findOrderSummaries,
+  getAccountCampaignUsage,
+  getSettings,
+  insertOrderWithNumber,
+  itemInsertValues,
+} from "../lib/db";
+import {
+  BusinessError,
+  maskAddress,
+  maskPhone,
+  resolveItems,
+  validatePublicFulfillment,
+  validatePublicOrderProducts,
+} from "../lib/order-logic";
 import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
-function toPublicCampaign(row: typeof campaigns.$inferSelect): PublicCampaign {
+function toPublicCampaign(row: typeof campaigns.$inferSelect, pickupPhotos: CampaignPickupPhoto[]): PublicCampaign {
   const { createdAt: _c, updatedAt: _u, ...rest } = row;
-  return rest;
+  return { ...rest, pickupPhotos };
 }
 
 function toPublicOrder(o: OrderSummary, items: OrderItem[], campaignName: string): PublicOrder {
@@ -41,6 +61,7 @@ function toPublicOrder(o: OrderSummary, items: OrderItem[], campaignName: string
     paymentMethod: o.paymentMethod,
     paidAmount: o.paidAmount,
     feeAmount: o.feeAmount,
+    discountAmount: o.discountAmount,
     shippingFee: o.shippingFee,
     subtotal: o.subtotal,
     total: o.total,
@@ -89,6 +110,7 @@ export const publicRoutes = new Hono<AppEnv>()
       shopName: s.shopName,
       contactUrl: s.contactUrl,
       contactNote: s.contactNote,
+      purchaseRules: s.purchaseRules,
       bankBin: s.bankBin,
       bankName: s.bankName,
       bankAccount: s.bankAccount,
@@ -101,9 +123,12 @@ export const publicRoutes = new Hono<AppEnv>()
   .get("/campaigns", async (c) => {
     const db = c.var.db;
     const open = await db.select().from(campaigns).where(eq(campaigns.isOpen, true)).orderBy(desc(campaigns.id));
-    if (open.length) return c.json(open.map(toPublicCampaign));
-    const latest = await db.select().from(campaigns).orderBy(desc(campaigns.id)).limit(1);
-    return c.json(latest.map(toPublicCampaign));
+    const list = open.length ? open : await db.select().from(campaigns).orderBy(desc(campaigns.id)).limit(1);
+    const photos = await findCampaignPickupPhotos(
+      db,
+      list.map((r) => r.id),
+    );
+    return c.json(list.map((r) => toPublicCampaign(r, photos.get(r.id) ?? [])));
   })
   .get("/campaigns/:id/products", async (c) => {
     const id = parseId(c.req.param("id"));
@@ -112,6 +137,7 @@ export const publicRoutes = new Hono<AppEnv>()
       .select({
         id: products.id,
         name: products.name,
+        kind: products.kind,
         collection: products.collection,
         variant: products.variant,
         price: products.price,
@@ -123,11 +149,49 @@ export const publicRoutes = new Hono<AppEnv>()
       .orderBy(asc(products.collection), asc(products.name), asc(products.id));
     return c.json<PublicProduct[]>(rows);
   })
+  /** Kiểm tra hạn mức đã dùng của 1 tài khoản Threads trong đợt (chỉ trả số lượng/giá trị, không trả chi tiết đơn hay PII). */
+  .get("/campaigns/:id/usage", async (c) => {
+    const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn kiểm tra quá nhanh, vui lòng đợi một chút");
+    if (blocked) return blocked;
+    const campaignId = parseId(c.req.param("id"));
+    if (!campaignId) return c.json({ error: "Không tìm thấy đợt bán" }, 404);
+
+    const rawName = (c.req.query("name") ?? "").slice(0, 100);
+    const nameNormalized = normalizeName(cleanDisplayName(rawName));
+    const db = c.var.db;
+
+    let usage = EMPTY_PURCHASE_USAGE;
+    if (nameNormalized) {
+      const customer = await db
+        .select({ id: customers.id })
+        .from(customers)
+        .where(eq(customers.nameNormalized, nameNormalized))
+        .get();
+      if (customer) {
+        usage = await getAccountCampaignUsage(db, campaignId, customer.id);
+      }
+    }
+
+    const limits = getLimitsForBoxState(usage.hasBox);
+    return c.json<PublicPurchaseUsage>({
+      quantity: usage.quantity,
+      value: usage.value,
+      hasBox: usage.hasBox,
+      orderCount: usage.orderCount,
+      maxQuantity: limits.maxQuantity,
+      maxValue: limits.maxValue,
+      remainingQuantity: Math.max(0, limits.maxQuantity - usage.quantity),
+      remainingValue: Math.max(0, limits.maxValue - usage.value),
+    });
+  })
   .post("/orders", validate("json", publicOrderSchema), async (c) => {
     const blocked = await limited(c, c.env.ORDER_LIMITER, "Bạn đặt hàng quá nhanh, vui lòng đợi 1 phút rồi thử lại");
     if (blocked) return blocked;
     const input = c.req.valid("json");
     const db = c.var.db;
+    const now = Date.now();
+
+    validatePublicFulfillment(input.fulfillment, now);
 
     const campaign = await db.select().from(campaigns).where(eq(campaigns.id, input.campaignId)).get();
     if (!campaign) throw new BusinessError("Không tìm thấy đợt bán", 404);
@@ -148,14 +212,26 @@ export const publicRoutes = new Hono<AppEnv>()
     const productMap = new Map(productRows.map((p) => [p.id, p]));
     validatePublicOrderProducts(input.items, productMap);
 
-    // Khớp khách theo tên đã chuẩn hoá, chưa có thì tạo mới (shop kiểm tra lại khi xác nhận)
     const socialName = cleanDisplayName(input.socialName);
     const nameNormalized = normalizeName(socialName);
     let customer = await db.select().from(customers).where(eq(customers.nameNormalized, nameNormalized)).get();
+
+    const { items } = resolveItems([], input.items, productMap, now);
+    const existingUsage = customer ? await getAccountCampaignUsage(db, campaign.id, customer.id) : EMPTY_PURCHASE_USAGE;
+    const ruleCheck = evaluatePurchaseRules(
+      existingUsage,
+      items.map((i) => ({ quantity: i.quantity, unitPrice: i.unitPrice, kind: i.productKind })),
+      socialName,
+    );
+    if (!ruleCheck.ok) {
+      throw new BusinessError(ruleCheck.message!, 409);
+    }
+
+    // Khớp khách theo tên đã chuẩn hoá, chưa có thì tạo mới (shop kiểm tra lại khi xác nhận)
     if (!customer) {
       customer = await db
         .insert(customers)
-        .values({ socialName, nameNormalized, platform: input.platform ?? null })
+        .values({ socialName, nameNormalized, platform: input.platform ?? "threads" })
         .onConflictDoNothing()
         .returning()
         .get();
@@ -163,24 +239,22 @@ export const publicRoutes = new Hono<AppEnv>()
     }
     if (!customer) throw new Error("Không tạo được khách hàng");
 
-    const settings = await getSettings(db);
-    const now = Date.now();
-    const { items } = resolveItems([], input.items, productMap, now);
-    const totals = calcTotals(items, settings.feeMode, settings.feeRate);
-    const ship = input.fulfillment === "sg_ship";
+    // Đơn mới không tính phí cam (fee = 0), áp dụng khuyến mãi >= 4 món giảm 20.000đ
+    const totals = calcTotals(items, "per_item", 0);
     const order = await insertOrderWithNumber(db, {
       campaignId: campaign.id,
       customerId: customer.id,
       source: "customer",
       status: "pending",
       fulfillment: input.fulfillment,
-      recipientName: ship ? input.recipientName : null,
-      recipientPhone: ship ? input.recipientPhone : null,
-      recipientAddress: ship ? input.recipientAddress : null,
+      recipientName: null,
+      recipientPhone: null,
+      recipientAddress: null,
       customerNote: input.customerNote,
-      feeMode: settings.feeMode,
-      feeRate: settings.feeRate,
-      feeAmount: totals.feeAmount,
+      feeMode: "per_item",
+      feeRate: 0,
+      feeAmount: 0,
+      discountAmount: totals.discountAmount,
       subtotal: totals.subtotal,
       total: totals.total,
       createdAt: now,

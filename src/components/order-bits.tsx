@@ -1,4 +1,4 @@
-import { CheckIcon, PackageIcon, StoreIcon, TruckIcon, TicketIcon } from "lucide-react";
+import { CheckIcon, PackageIcon, StoreIcon, TicketIcon, TruckIcon } from "lucide-react";
 import { FULFILLMENT_LABEL, type Fulfillment, METHOD_LABEL, ORDER_STATUSES, type OrderStatus, PAYMENT_LABEL, STATUS_SHORT } from "@shared/constants";
 import type { OrderSummary } from "@shared/types";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +26,13 @@ export function PaymentBadge({ order }: { order: Pick<OrderSummary, "paymentStat
   return <Badge variant="unpaid">{PAYMENT_LABEL.unpaid}</Badge>;
 }
 
-const FULFILLMENT_ICON: Record<Fulfillment, typeof TicketIcon> = { concert: TicketIcon, sg_pickup: StoreIcon, sg_ship: TruckIcon };
+const FULFILLMENT_ICON: Record<Fulfillment, typeof TicketIcon> = {
+  concert_day3: TicketIcon,
+  concert_day4: TicketIcon,
+  concert: TicketIcon,
+  sg_pickup: StoreIcon,
+  sg_ship: TruckIcon,
+};
 
 export function FulfillmentBadge({ fulfillment }: { fulfillment: Fulfillment }) {
   const Icon = FULFILLMENT_ICON[fulfillment];

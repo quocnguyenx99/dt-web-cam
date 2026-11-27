@@ -6,9 +6,19 @@ import type {
   PaymentMethod,
   PaymentStatus,
   Platform,
+  ProductKind,
   StockKind,
   StockLocation,
 } from "./constants";
+
+export interface CampaignPickupPhoto {
+  id: number;
+  campaignId: number;
+  imageKey: string;
+  caption: string | null;
+  sortOrder: number;
+  createdAt: number;
+}
 
 export interface Campaign {
   id: number;
@@ -20,6 +30,7 @@ export interface Campaign {
   pickupLat: number | null;
   pickupLng: number | null;
   pickupMapsUrl: string | null;
+  pickupPhotos: CampaignPickupPhoto[];
   createdAt: number;
   updatedAt: number;
 }
@@ -33,6 +44,7 @@ export interface Product {
   id: number;
   campaignId: number;
   name: string;
+  kind: ProductKind;
   collection: string | null;
   variant: string | null;
   price: number;
@@ -54,6 +66,7 @@ export interface Customer {
 export interface OrderItem {
   id: number;
   productId: number | null;
+  productKind: ProductKind;
   name: string;
   imageKey: string | null;
   unitPrice: number;
@@ -85,6 +98,7 @@ export interface OrderSummary {
   feeMode: FeeMode;
   feeRate: number;
   feeAmount: number;
+  discountAmount: number;
   subtotal: number;
   total: number;
   itemCount: number;
@@ -133,6 +147,7 @@ export interface PublicOrder {
   paymentMethod: PaymentMethod | null;
   paidAmount: number;
   feeAmount: number;
+  discountAmount: number;
   shippingFee: number | null;
   subtotal: number;
   total: number;
@@ -159,6 +174,7 @@ export interface PublicShopInfo {
   shopName: string;
   contactUrl: string | null;
   contactNote: string | null;
+  purchaseRules: string | null;
   bankBin: string | null;
   bankName: string | null;
   bankAccount: string | null;
@@ -177,16 +193,30 @@ export interface PublicCampaign {
   pickupLat: number | null;
   pickupLng: number | null;
   pickupMapsUrl: string | null;
+  pickupPhotos: CampaignPickupPhoto[];
 }
 
 export interface PublicProduct {
   id: number;
   name: string;
+  kind: ProductKind;
   collection: string | null;
   variant: string | null;
   price: number;
   imageKey: string | null;
   soldOut: boolean;
+}
+
+/** Số liệu đã dùng theo rule mua hàng (chỉ trả số lượng/giá trị, không lộ chi tiết đơn hay PII). */
+export interface PublicPurchaseUsage {
+  quantity: number;
+  value: number;
+  hasBox: boolean;
+  orderCount: number;
+  maxQuantity: number;
+  maxValue: number;
+  remainingQuantity: number;
+  remainingValue: number;
 }
 
 export interface StockMove {
@@ -241,6 +271,7 @@ export interface Stats {
   cancelled: number;
   subtotal: number;
   feeAmount: number;
+  discountAmount: number;
   shippingFee: number;
   total: number;
   paidCash: number;

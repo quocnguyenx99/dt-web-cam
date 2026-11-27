@@ -15,6 +15,13 @@
       "when": 1795793986747,
       "tag": "0001_familiar_zarda",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795797140971,
+      "tag": "0002_lively_reaper",
+      "breakpoints": true
     }
   ]
 }

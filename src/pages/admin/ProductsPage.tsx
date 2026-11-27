@@ -1,5 +1,6 @@
 import { PackageIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
+import { PRODUCT_KIND_LABEL } from "@shared/constants";
 import { normalizeName } from "@shared/normalize";
 import type { Product } from "@shared/types";
 import { ProductImage } from "@/components/order-bits";
@@ -8,8 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatVnd } from "@/lib/format";
 import { useCurrentCampaign } from "@/lib/campaign";
+import { formatVnd } from "@/lib/format";
 import { useProducts } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +75,7 @@ export default function ProductsPage() {
                     {p.variant && <p className="truncate text-[11px] text-muted-foreground">{p.variant}</p>}
                     <p className="mt-auto text-xs font-semibold text-primary">{formatVnd(p.price)}</p>
                     <div className="flex flex-wrap gap-1">
+                      {p.kind !== "merch" && <Badge variant="place">{PRODUCT_KIND_LABEL[p.kind]}</Badge>}
                       {!p.isActive && <Badge variant="cancelled">Ngừng bán</Badge>}
                       {p.soldOut && <Badge variant="soldOut">Sold out</Badge>}
                     </div>

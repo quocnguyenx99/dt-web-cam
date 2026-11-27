@@ -1,4 +1,5 @@
-import type { FeeMode, OrderStatus, PaymentMethod, PaymentStatus } from "../../shared/constants";
+import type { FeeMode, OrderStatus, PaymentMethod, PaymentStatus, ProductKind, PublicFulfillment } from "../../shared/constants";
+import { getExpiredFulfillmentMessage, isFulfillmentAvailable } from "../../shared/fulfillment";
 import { calcTotals } from "../../shared/pricing";
 import type { OrderLineInput, OrderStateInput } from "../../shared/schemas";
 
@@ -16,6 +17,7 @@ export class BusinessError extends Error {
 export interface ItemRow {
   id: number | null;
   productId: number | null;
+  productKind: ProductKind;
   name: string;
   imageKey: string | null;
   unitPrice: number;
@@ -26,18 +28,27 @@ export interface ItemRow {
 export interface ProductRef {
   id: number;
   name: string;
+  kind?: ProductKind;
   variant: string | null;
   imageKey: string | null;
   price: number;
 }
 
 export interface PublicProductRef extends ProductRef {
+  kind: ProductKind;
   isActive: boolean;
   soldOut: boolean;
 }
 
 export function productDisplayName(p: Pick<ProductRef, "name" | "variant">): string {
   return p.variant ? `${p.name} – ${p.variant}` : p.name;
+}
+
+/** Kiểm tra ngày nhận hàng công khai theo giờ Việt Nam (nhận `nowMs` để dễ test). */
+export function validatePublicFulfillment(fulfillment: PublicFulfillment, nowMs: number): void {
+  if (!isFulfillmentAvailable(fulfillment, nowMs)) {
+    throw new BusinessError(getExpiredFulfillmentMessage(fulfillment), 409);
+  }
 }
 
 /** Kiểm tra danh sách món khách đặt công khai: phải đang bán và chưa sold out. */
@@ -105,6 +116,7 @@ export function resolveItems(
     fresh.push({
       id: null,
       productId: p.id,
+      productKind: p.kind ?? "merch",
       name: productDisplayName(p),
       imageKey: p.imageKey,
       unitPrice: p.price,
@@ -211,6 +223,7 @@ export function applyStateChange(
 export interface ItemUpdateOutcome {
   subtotal: number;
   feeAmount: number;
+  discountAmount: number;
   total: number;
   /** Thêm món vào đơn "Đã soạn xong" → lùi về "Đang soạn" */
   revertedToPreparing: boolean;
@@ -236,6 +249,7 @@ export function evaluateItemUpdate(
   return {
     subtotal: totals.subtotal,
     feeAmount: totals.feeAmount,
+    discountAmount: totals.discountAmount,
     total: totals.total,
     revertedToPreparing,
     revertedToUnpaid,

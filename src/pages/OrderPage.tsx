@@ -1,11 +1,18 @@
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, SearchIcon, StoreIcon, TicketIcon, TruckIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, SearchIcon, StoreIcon, TicketIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { FULFILLMENT_LABEL, type Fulfillment } from "@shared/constants";
+import type { PublicFulfillment } from "@shared/constants";
+import {
+  getAvailablePublicFulfillments,
+  getExpiredFulfillmentMessage,
+  isFulfillmentAvailable,
+  PUBLIC_FULFILLMENT_OPTIONS,
+} from "@shared/fulfillment";
 import { normalizeName } from "@shared/normalize";
 import { calcTotals } from "@shared/pricing";
+import { EMPTY_PURCHASE_USAGE, evaluatePurchaseRules } from "@shared/purchase-rules";
 import type { PublicOrderInput } from "@shared/schemas";
 import type { PublicOrderCreated, PublicProduct } from "@shared/types";
 import { PublicShell } from "@/components/public/public-shell";
@@ -16,7 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { formatVnd } from "@/lib/format";
-import { billPath, rememberOrder, usePublicCampaigns, usePublicProducts, usePublicShop } from "@/lib/public-api";
+import { billPath, rememberOrder, usePublicCampaigns, usePublicProducts, usePublicPurchaseUsage, usePublicShop } from "@/lib/public-api";
 import { cn } from "@/lib/utils";
 
 type Cart = Record<number, number>;
@@ -43,12 +50,11 @@ function formatVariantChip(variant: string | null): string {
   return variant;
 }
 
-const FULFILLMENT_HINT: Record<Fulfillment, string> = {
-  concert: "Nhận trực tiếp ở điểm hẹn ngày concert",
-  sg_pickup: "Shop về Sài Gòn rồi hẹn bạn đến lấy",
-  sg_ship: "Shop về Sài Gòn rồi gửi ship, phí ship báo sau",
+const PUBLIC_FULFILLMENT_ICON: Record<PublicFulfillment, typeof TicketIcon> = {
+  concert_day3: TicketIcon,
+  concert_day4: TicketIcon,
+  sg_pickup: StoreIcon,
 };
-const FULFILLMENT_ICON = { concert: TicketIcon, sg_pickup: StoreIcon, sg_ship: TruckIcon };
 
 /** Giỏ hàng giữ trong phiên, quay lại trang không bị mất. */
 function useCart(campaignId: number | undefined) {
@@ -91,7 +97,15 @@ export default function OrderPage() {
         .map((p) => ({ product: p, quantity: cart[p.id], unitPrice: p.price })),
     [products.data, cart],
   );
-  const totals = calcTotals(lines, shop?.feeMode ?? "per_item", shop?.feeRate ?? 0);
+  const totals = calcTotals(lines, "per_item", 0);
+  const cartRuleCheck = useMemo(
+    () =>
+      evaluatePurchaseRules(
+        EMPTY_PURCHASE_USAGE,
+        lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, kind: l.product.kind })),
+      ),
+    [lines],
+  );
 
   function setQty(id: number, qty: number) {
     const next = { ...cart };
@@ -127,9 +141,15 @@ export default function OrderPage() {
   }
 
   return (
-    <PublicShell title="Đặt hàng" className="pb-36">
+    <PublicShell title="Đặt hàng" className="pb-40">
       {step === "pick" ? (
-        <PickStep campaignName={campaign.name} products={products.data} isPending={products.isPending} cart={cart} setQty={setQty} />
+        <PickStep
+          purchaseRules={shop?.purchaseRules ?? null}
+          products={products.data}
+          isPending={products.isPending}
+          cart={cart}
+          setQty={setQty}
+        />
       ) : (
         <InfoStep
           campaignId={campaign.id}
@@ -145,13 +165,25 @@ export default function OrderPage() {
       )}
 
       {step === "pick" && (
-        <div className="fixed inset-x-0 bottom-0 z-30 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="mx-auto flex max-w-md items-center gap-3 rounded-full bg-plum py-2 pr-2 pl-5 text-white shadow-xl">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs opacity-80">{totals.quantity ? `${totals.quantity} món` : "Chưa chọn món"}</p>
-              <p className="font-display text-lg leading-tight font-bold tabular-nums">{formatVnd(totals.subtotal)}</p>
+        <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {!cartRuleCheck.ok && cartRuleCheck.message && (
+            <div
+              role="alert"
+              className="mx-auto flex w-full max-w-md items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive backdrop-blur"
+            >
+              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+              <span>{cartRuleCheck.message}</span>
             </div>
-            <Button size="lg" disabled={!totals.quantity} onClick={() => setStep("info")}>
+          )}
+          <div className="mx-auto flex w-full max-w-md items-center gap-3 rounded-full bg-plum py-2 pr-2 pl-5 text-white shadow-xl">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs opacity-85">
+                {totals.quantity ? `${totals.quantity} món` : "Chưa chọn món"}
+                {totals.discountAmount > 0 ? ` · Giảm ${formatVnd(totals.discountAmount)}` : ""}
+              </p>
+              <p className="font-display text-lg leading-tight font-bold tabular-nums">{formatVnd(totals.total)}</p>
+            </div>
+            <Button size="lg" disabled={!totals.quantity || !cartRuleCheck.ok} onClick={() => setStep("info")}>
               Tiếp tục
             </Button>
           </div>
@@ -162,13 +194,13 @@ export default function OrderPage() {
 }
 
 function PickStep({
-  campaignName,
+  purchaseRules,
   products,
   isPending,
   cart,
   setQty,
 }: {
-  campaignName: string;
+  purchaseRules: string | null;
   products: PublicProduct[] | undefined;
   isPending: boolean;
   cart: Cart;
@@ -195,8 +227,17 @@ function PickStep({
     <>
       <div>
         <h1 className="font-display text-2xl leading-tight font-extrabold">Chọn món</h1>
-        <p className="text-muted-foreground">{campaignName}</p>
       </div>
+
+      {purchaseRules && (
+        <section
+          data-testid="purchase-rules"
+          className="rounded-3xl border bg-card p-4 text-sm leading-relaxed whitespace-pre-line text-foreground"
+        >
+          {purchaseRules}
+        </section>
+      )}
+
       <div className="relative">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm món" className="pl-10" aria-label="Tìm món" />
@@ -351,19 +392,62 @@ function InfoStep({
   onPlaced,
 }: {
   campaignId: number;
-  lines: { product: PublicProduct; quantity: number }[];
+  lines: { product: PublicProduct; quantity: number; unitPrice: number }[];
   totals: ReturnType<typeof calcTotals>;
   onBack: () => void;
   onPlaced: (res: PublicOrderCreated) => void;
 }) {
   const [socialName, setSocialName] = useState(() => readLocal("my-social-name") ?? "");
-  const [fulfillment, setFulfillment] = useState<Fulfillment>("concert");
-  const [recipientName, setRecipientName] = useState("");
-  const [recipientPhone, setRecipientPhone] = useState("");
-  const [recipientAddress, setRecipientAddress] = useState("");
+  const [debouncedName, setDebouncedName] = useState(() => (readLocal("my-social-name") ?? "").trim());
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [fulfillment, setFulfillment] = useState<PublicFulfillment | null>(
+    () => getAvailablePublicFulfillments(Date.now())[0]?.value ?? "sg_pickup",
+  );
+  const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [website, setWebsite] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedName(socialName.trim()), 400);
+    return () => clearTimeout(t);
+  }, [socialName]);
+
+  // Cập nhật thời gian VN trên load, khi quay lại tab (visibilitychange/focus) và mỗi 60 giây
+  useEffect(() => {
+    const refresh = () => setNowMs(Date.now());
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    const id = window.setInterval(refresh, 60_000);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(id);
+    };
+  }, []);
+
+  // Nếu lựa chọn hiện tại vừa hết hạn → bỏ chọn và báo khách
+  useEffect(() => {
+    if (fulfillment && !isFulfillmentAvailable(fulfillment, nowMs)) {
+      setExpiredNotice(getExpiredFulfillmentMessage(fulfillment));
+      setFulfillment(null);
+    }
+  }, [fulfillment, nowMs]);
+
+  const usageQuery = usePublicPurchaseUsage(campaignId, debouncedName);
+  const existingUsage = usageQuery.data ?? EMPTY_PURCHASE_USAGE;
+  const purchaseRuleCheck = useMemo(
+    () =>
+      evaluatePurchaseRules(
+        existingUsage,
+        lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, kind: l.product.kind })),
+        socialName.trim() || undefined,
+      ),
+    [existingUsage, lines, socialName],
+  );
 
   const place = useMutation({
     mutationFn: (input: PublicOrderInput) => api<PublicOrderCreated>("/api/public/orders", { method: "POST", json: input }),
@@ -371,15 +455,28 @@ function InfoStep({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const submitNow = Date.now();
+    setNowMs(submitNow);
+
     const nextErrors: Record<string, string> = {};
     if (!socialName.trim()) nextErrors.socialName = "Nhập tên Threads để shop nhận ra bạn";
-    if (fulfillment === "sg_ship") {
-      if (!recipientName.trim()) nextErrors.recipientName = "Nhập tên người nhận";
-      if (!/^[0-9+ .-]{8,20}$/.test(recipientPhone.trim())) nextErrors.recipientPhone = "Nhập số điện thoại người nhận";
-      if (!recipientAddress.trim()) nextErrors.recipientAddress = "Nhập địa chỉ nhận hàng";
+    if (!fulfillment) {
+      nextErrors.fulfillment = "Vui lòng chọn cách nhận hàng";
+    } else if (!isFulfillmentAvailable(fulfillment, submitNow)) {
+      const msg = getExpiredFulfillmentMessage(fulfillment);
+      setFulfillment(null);
+      setExpiredNotice(msg);
+      nextErrors.fulfillment = msg;
     }
+
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
+
+    if (!purchaseRuleCheck.ok) {
+      toast.error(purchaseRuleCheck.message ?? "Đơn hàng vượt giới hạn mua");
+      return;
+    }
+
     try {
       localStorage.setItem("my-social-name", socialName.trim());
     } catch {
@@ -391,10 +488,7 @@ function InfoStep({
         socialName,
         platform: "threads",
         items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
-        fulfillment,
-        recipientName,
-        recipientPhone,
-        recipientAddress,
+        fulfillment: fulfillment!,
         customerNote: note,
         website,
       });
@@ -416,7 +510,8 @@ function InfoStep({
       </div>
 
       <section className="flex flex-col gap-2 rounded-3xl bg-card p-4">
-        <Field id="social" label="Tên Threads của bạn" error={errors.socialName}>
+        <div data-slot="threads-example" />
+        <Field id="social" label="Nhập tên Threads của bạn" error={errors.socialName}>
           <Input
             id="social"
             value={socialName}
@@ -431,63 +526,75 @@ function InfoStep({
         <p id="social-help" className="text-xs text-muted-foreground">
           Nhớ nhập đúng tên Threads bạn dùng nhắn tin với shop để shop tìm được đơn.
         </p>
+
+        {debouncedName && usageQuery.data && usageQuery.data.orderCount > 0 && (
+          <div className="mt-1 rounded-2xl bg-muted/70 px-3 py-2 text-xs text-foreground">
+            Tài khoản này đã đặt{" "}
+            <b className="tabular-nums">
+              {usageQuery.data.quantity}/{usageQuery.data.maxQuantity} món
+            </b>{" "}
+            (<b className="tabular-nums">{formatVnd(usageQuery.data.value)}</b>/{formatVnd(usageQuery.data.maxValue)}
+            {usageQuery.data.hasBox ? ", rule Box thẻ" : ""}).
+          </div>
+        )}
+
+        {!purchaseRuleCheck.ok && purchaseRuleCheck.message && (
+          <div role="alert" className="mt-1 flex items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs font-medium text-destructive">
+            <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+            <span>{purchaseRuleCheck.message}</span>
+          </div>
+        )}
       </section>
 
       <section className="flex flex-col gap-2" role="radiogroup" aria-label="Cách nhận hàng">
         <h2 className="font-display text-lg font-bold">Bạn nhận hàng thế nào?</h2>
-        {(["concert", "sg_pickup", "sg_ship"] as const).map((f) => {
-          const Icon = FULFILLMENT_ICON[f];
-          const active = fulfillment === f;
+        {expiredNotice && (
+          <div role="alert" className="flex items-start gap-2 rounded-2xl border border-warning/50 bg-warning/10 px-3 py-2.5 text-xs font-medium text-foreground">
+            <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+            <span>{expiredNotice}</span>
+          </div>
+        )}
+        {PUBLIC_FULFILLMENT_OPTIONS.map((opt) => {
+          const available = isFulfillmentAvailable(opt.value, nowMs);
+          if (!available) return null;
+          const Icon = PUBLIC_FULFILLMENT_ICON[opt.value];
+          const active = fulfillment === opt.value;
           return (
             <button
-              key={f}
+              key={opt.value}
               type="button"
               role="radio"
               aria-checked={active}
-              onClick={() => setFulfillment(f)}
-              className={cn("flex items-center gap-3 rounded-3xl border-2 p-4 text-left", active ? "border-primary bg-pink/60" : "border-transparent bg-card")}
+              onClick={() => {
+                setFulfillment(opt.value);
+                setExpiredNotice(null);
+                setErrors((prev) => {
+                  const next = { ...prev };
+                  delete next.fulfillment;
+                  return next;
+                });
+              }}
+              className={cn(
+                "flex items-center gap-3 rounded-3xl border-2 p-4 text-left",
+                active ? "border-primary bg-pink/60" : "border-transparent bg-card",
+              )}
             >
               <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", active ? "bg-primary text-white" : "bg-muted")}>
                 <Icon className="size-5" />
               </span>
               <span>
-                <span className="block font-semibold">{FULFILLMENT_LABEL[f]}</span>
-                <span className="block text-sm text-muted-foreground">{FULFILLMENT_HINT[f]}</span>
+                <span className="block font-semibold">{opt.label}</span>
+                <span className="block text-sm text-muted-foreground">{opt.hint}</span>
               </span>
             </button>
           );
         })}
+        {errors.fulfillment && (
+          <p className="text-sm font-medium text-destructive" role="alert">
+            {errors.fulfillment}
+          </p>
+        )}
       </section>
-
-      {fulfillment === "sg_ship" && (
-        <section className="flex flex-col gap-3 rounded-3xl bg-card p-4">
-          <Field id="r-name" label="Người nhận" error={errors.recipientName}>
-            <Input id="r-name" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} autoComplete="name" aria-invalid={!!errors.recipientName} />
-          </Field>
-          <Field id="r-phone" label="Số điện thoại" error={errors.recipientPhone}>
-            <Input
-              id="r-phone"
-              type="tel"
-              inputMode="tel"
-              value={recipientPhone}
-              onChange={(e) => setRecipientPhone(e.target.value)}
-              autoComplete="tel"
-              aria-invalid={!!errors.recipientPhone}
-            />
-          </Field>
-          <Field id="r-addr" label="Địa chỉ ở Sài Gòn" error={errors.recipientAddress}>
-            <Textarea
-              id="r-addr"
-              value={recipientAddress}
-              onChange={(e) => setRecipientAddress(e.target.value)}
-              autoComplete="street-address"
-              placeholder="Số nhà, đường, phường, quận"
-              maxLength={300}
-              aria-invalid={!!errors.recipientAddress}
-            />
-          </Field>
-        </section>
-      )}
 
       <Field id="note" label="Ghi chú cho shop (không bắt buộc)">
         <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Ví dụ: nhận giúp bạn mình, khung giờ tiện nhận…" />
@@ -509,30 +616,33 @@ function InfoStep({
           ))}
         </ul>
         <dl className="mt-3 flex flex-col gap-1 border-t pt-3 text-sm">
-          {totals.feeAmount > 0 && (
-            <div className="flex justify-between text-muted-foreground">
-              <dt>Phí cam</dt>
-              <dd className="tabular-nums">{formatVnd(totals.feeAmount)}</dd>
+          <div className="flex justify-between text-muted-foreground">
+            <dt>Tiền hàng ({totals.quantity} món)</dt>
+            <dd className="tabular-nums">{formatVnd(totals.subtotal)}</dd>
+          </div>
+          {totals.discountAmount > 0 && (
+            <div className="flex justify-between font-medium text-success">
+              <dt>Khuyến mãi</dt>
+              <dd className="tabular-nums">-{formatVnd(totals.discountAmount)}</dd>
             </div>
           )}
-          {fulfillment === "sg_ship" && (
-            <div className="flex justify-between text-muted-foreground">
-              <dt>Phí ship</dt>
-              <dd>Shop báo sau</dd>
-            </div>
-          )}
-          <div className="flex items-baseline justify-between">
+          <div className="mt-1 flex items-baseline justify-between">
             <dt className="font-display text-lg font-bold">Tổng cộng</dt>
             <dd className="font-display text-2xl font-extrabold text-primary tabular-nums">{formatVnd(totals.total)}</dd>
           </div>
         </dl>
+        <p className="mt-3 rounded-xl bg-muted/70 px-3 py-2 text-center text-xs text-muted-foreground">
+          Thanh toán tiền mặt hoặc chuyển khoản trực tiếp khi nhận hàng.
+        </p>
       </section>
 
-      <Button type="submit" size="lg" disabled={place.isPending} className="w-full">
+      <Button type="submit" size="lg" disabled={place.isPending || !purchaseRuleCheck.ok} className="w-full">
         {place.isPending && <Loader2Icon className="animate-spin" />}
         Đặt hàng
       </Button>
-      <p className="-mt-2 text-center text-sm text-muted-foreground">Đặt xong bạn sẽ nhận bill. Gửi ảnh bill vào inbox để shop xác nhận.</p>
+      <p className="-mt-2 text-center text-sm text-muted-foreground">
+        Đặt xong bạn sẽ nhận bill. Gửi ảnh bill hoặc chụp màn hình vào inbox Threads để shop xác nhận.
+      </p>
     </form>
   );
 }

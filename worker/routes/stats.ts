@@ -34,6 +34,7 @@ export const statsRoutes = new Hono<AppEnv>().get("/", async (c) => {
       cancelled: sql<number>`coalesce(sum(case when ${orders.cancelledAt} is not null then 1 else 0 end), 0)`,
       subtotal: sumWhen(confirmed, sql`${orders.subtotal}`),
       feeAmount: sumWhen(confirmed, sql`${orders.feeAmount}`),
+      discountAmount: sumWhen(confirmed, sql`${orders.discountAmount}`),
       shippingFee: sumWhen(confirmed, sql`coalesce(${orders.shippingFee}, 0)`),
       total: sumWhen(confirmed, sql`${orders.total}`),
       // paidAmount của đơn "Chưa thu" là phần đã thu trước khi đơn được thêm món
@@ -53,6 +54,7 @@ export const statsRoutes = new Hono<AppEnv>().get("/", async (c) => {
     cancelled: n(row?.cancelled),
     subtotal: n(row?.subtotal),
     feeAmount: n(row?.feeAmount),
+    discountAmount: n(row?.discountAmount),
     shippingFee: n(row?.shippingFee),
     total: n(row?.total),
     paidCash: n(row?.paidCash),

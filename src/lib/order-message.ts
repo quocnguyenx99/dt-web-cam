@@ -10,12 +10,13 @@ export function billLink(order: Pick<OrderDetail, "code" | "accessKey">): string
   return `${location.origin}/don/${order.code}?k=${order.accessKey}`;
 }
 
-/** Tin nhắn tóm tắt đơn để dán vào Messenger/Zalo. */
+/** Tin nhắn tóm tắt đơn để dán vào Messenger/Zalo/Threads. */
 export function buildOrderMessage(order: OrderDetail, shopName: string): string {
   const lines = [
     `[${shopName}] Đơn #${order.code} của ${order.socialName}`,
     ...order.items.map((i) => `• ${i.name} ×${i.quantity}: ${formatVnd(i.lineTotal)}`),
   ];
+  if (order.discountAmount > 0) lines.push(`• Khuyến mãi: -${formatVnd(order.discountAmount)}`);
   if (order.feeAmount > 0) lines.push(`• Phí cam (${FEE_MODE_LABEL[order.feeMode].toLowerCase()}): ${formatVnd(order.feeAmount)}`);
   if (order.fulfillment === "sg_ship") lines.push(`• Phí ship: ${order.shippingFee === null ? "báo sau" : formatVnd(order.shippingFee)}`);
   lines.push(`Tổng: ${formatVnd(order.total)}`);

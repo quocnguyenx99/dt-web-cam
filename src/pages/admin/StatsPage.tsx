@@ -79,8 +79,13 @@ export default function StatsPage() {
             <Stat label="Tổng tiền đơn" value={formatVnd(data.total)} highlight />
             <Stat label="Số đơn" value={String(data.orderCount)} sub={`${data.byStatus.pending} chờ xác nhận, ${data.cancelled} huỷ`} />
             <Stat label="Tiền hàng" value={formatVnd(data.subtotal)} />
-            <Stat label="Phí cam (tiền công)" value={formatVnd(data.feeAmount)} />
+            <Stat label="Khuyến mãi" value={data.discountAmount > 0 ? `-${formatVnd(data.discountAmount)}` : formatVnd(0)} />
           </div>
+          {data.feeAmount > 0 && (
+            <Card className="p-4 text-sm">
+              <Row label="Phí cam (đơn cũ)" value={formatVnd(data.feeAmount)} />
+            </Card>
+          )}
           {data.shippingFee > 0 && (
             <Card className="p-4 text-sm">
               <Row label="Phí ship đã báo khách" value={formatVnd(data.shippingFee)} />

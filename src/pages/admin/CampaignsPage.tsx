@@ -1,4 +1,18 @@
-import { CameraIcon, CrosshairIcon, ImageIcon, LockIcon, MapPinIcon, PencilIcon, PlusIcon, Trash2Icon, UnlockIcon, XIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CameraIcon,
+  CrosshairIcon,
+  ImageIcon,
+  Loader2Icon,
+  LockIcon,
+  MapPinIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  UnlockIcon,
+  XIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import type { CampaignInput } from "@shared/schemas";
@@ -30,6 +44,13 @@ export function parseMapsCoords(url: string): { lat: number; lng: number } | nul
     }
   }
   return null;
+}
+
+interface DraftPhoto {
+  localId: string;
+  id?: number;
+  imageKey: string;
+  caption: string;
 }
 
 export default function CampaignsPage() {
@@ -74,7 +95,7 @@ export default function CampaignsPage() {
       ) : !campaigns.length ? (
         <Card className="flex flex-col items-center gap-3 p-8 text-center">
           <p className="font-semibold">Chưa có đợt bán nào</p>
-          <p className="text-sm text-muted-foreground">Tạo đợt đầu tiên (ví dụ "Concert Hà Nội") rồi thêm món để khách đặt hàng.</p>
+          <p className="text-sm text-muted-foreground">Tạo đợt đầu tiên (ví dụ "ATVNCG2026") rồi thêm món để khách đặt hàng.</p>
           <Button onClick={() => setEditing("new")}>
             <PlusIcon /> Tạo đợt
           </Button>
@@ -84,6 +105,8 @@ export default function CampaignsPage() {
           {campaigns.map((c) => {
             const link = mapsLink(c);
             const isCurrent = c.id === current?.id;
+            const thumbKey = c.pickupPhotos[0]?.imageKey ?? c.pickupImageKey;
+            const photoCount = c.pickupPhotos.length || (c.pickupImageKey ? 1 : 0);
             return (
               <Card key={c.id} className={cn("flex flex-col gap-3 p-4", isCurrent && "border-2 border-primary/40")}>
                 <div className="flex items-start gap-3">
@@ -97,14 +120,24 @@ export default function CampaignsPage() {
                       {c.productCount} món, {c.orderCount} đơn. Tạo {formatDate(c.createdAt)}
                     </p>
                   </div>
-                  {c.pickupImageKey && <img src={imageUrl(c.pickupImageKey) ?? undefined} alt="" className="size-14 shrink-0 rounded-xl object-cover" />}
+                  {thumbKey && (
+                    <div className="relative shrink-0">
+                      <img src={imageUrl(thumbKey) ?? undefined} alt="" className="size-14 rounded-xl object-cover" />
+                      {photoCount > 1 && (
+                        <span className="absolute right-1 bottom-1 rounded-full bg-plum/90 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                          {photoCount} ảnh
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-start gap-2 rounded-xl bg-muted/60 px-3 py-2 text-sm">
                   <MapPinIcon className="mt-0.5 size-4 shrink-0 text-primary" />
-                  {c.pickupNote || link ? (
+                  {c.pickupNote || link || photoCount > 0 ? (
                     <div className="min-w-0">
                       {c.pickupNote && <p className="line-clamp-2">{c.pickupNote}</p>}
                       {c.pickupTimeNote && <p className="text-xs text-muted-foreground">{c.pickupTimeNote}</p>}
+                      {photoCount > 0 && <p className="text-xs text-muted-foreground">{photoCount} ảnh điểm nhận</p>}
                       {link ? (
                         <a href={link} target="_blank" rel="noreferrer" className="text-xs font-semibold text-primary">
                           Xem trên Google Maps
@@ -161,13 +194,29 @@ function toInput(c: CampaignWithCounts, patch: Partial<CampaignInput> = {}): Cam
   };
 }
 
+function initialDraftPhotos(campaign: CampaignWithCounts | null): DraftPhoto[] {
+  if (!campaign) return [];
+  if (campaign.pickupPhotos.length) {
+    return campaign.pickupPhotos.map((p) => ({
+      localId: `p-${p.id}`,
+      id: p.id,
+      imageKey: p.imageKey,
+      caption: p.caption ?? "",
+    }));
+  }
+  if (campaign.pickupImageKey) {
+    return [{ localId: "legacy-0", imageKey: campaign.pickupImageKey, caption: "" }];
+  }
+  return [];
+}
+
 function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWithCounts | null; campaigns: CampaignWithCounts[]; onClose: () => void }) {
   const [name, setName] = useState(campaign?.name ?? "");
   const [isOpen, setIsOpen] = useState(campaign?.isOpen ?? true);
   const [copyFrom, setCopyFrom] = useState<number | null>(campaign ? null : (campaigns[0]?.id ?? null));
   const [note, setNote] = useState(campaign?.pickupNote ?? "");
   const [timeNote, setTimeNote] = useState(campaign?.pickupTimeNote ?? "");
-  const [imageKey, setImageKey] = useState(campaign?.pickupImageKey ?? null);
+  const [photos, setPhotos] = useState<DraftPhoto[]>(() => initialDraftPhotos(campaign));
   const [coords, setCoords] = useState(campaign?.pickupLat != null && campaign.pickupLng != null ? { lat: campaign.pickupLat, lng: campaign.pickupLng } : null);
   const [mapsUrl, setMapsUrl] = useState(campaign?.pickupMapsUrl ?? "");
   const [uploading, setUploading] = useState(false);
@@ -176,18 +225,42 @@ function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWi
   const cameraRef = useRef<HTMLInputElement>(null);
   const save = useSaveCampaign();
 
-  async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  async function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
+    if (!files.length) return;
     setUploading(true);
     try {
-      setImageKey(await uploadProductImage(file));
+      const uploaded: DraftPhoto[] = [];
+      for (const file of files) {
+        const imageKey = await uploadProductImage(file);
+        uploaded.push({ localId: `new-${Date.now()}-${Math.random().toString(36).slice(2)}`, imageKey, caption: "" });
+      }
+      setPhotos((prev) => [...prev, ...uploaded].slice(0, 30));
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
       setUploading(false);
     }
+  }
+
+  function movePhoto(index: number, delta: -1 | 1) {
+    setPhotos((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  }
+
+  function removePhoto(localId: string) {
+    setPhotos((prev) => prev.filter((p) => p.localId !== localId));
+  }
+
+  function updateCaption(localId: string, caption: string) {
+    setPhotos((prev) => prev.map((p) => (p.localId === localId ? { ...p, caption } : p)));
   }
 
   function locate() {
@@ -221,7 +294,12 @@ function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWi
       isOpen,
       pickupNote: note,
       pickupTimeNote: timeNote,
-      pickupImageKey: imageKey,
+      pickupImageKey: photos[0]?.imageKey ?? null,
+      pickupPhotos: photos.map((p) => ({
+        ...(p.id ? { id: p.id } : {}),
+        imageKey: p.imageKey,
+        caption: p.caption.trim() || null,
+      })),
       pickupLat: coords?.lat ?? null,
       pickupLng: coords?.lng ?? null,
       pickupMapsUrl: mapsUrl,
@@ -237,19 +315,17 @@ function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWi
     }
   }
 
-  const preview = imageUrl(imageKey);
-
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{campaign ? `Sửa đợt ${campaign.name}` : "Tạo đợt bán"}</DialogTitle>
-          <DialogDescription>Điểm nhận hàng hiện ở trang "Nơi nhận hàng" cho khách.</DialogDescription>
+          <DialogDescription>Điểm nhận hàng và các ảnh chụp hiện ở trang "Nơi nhận hàng" cho khách.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
           <div className="grid gap-1.5">
             <Label htmlFor="c-name">Tên đợt</Label>
-            <Input id="c-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ví dụ: Concert Hà Nội 22/11" maxLength={80} required autoComplete="off" />
+            <Input id="c-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ví dụ: ATVNCG2026" maxLength={80} required autoComplete="off" />
           </div>
           {!campaign && campaigns.length > 0 && (
             <div className="grid gap-1.5">
@@ -271,42 +347,79 @@ function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWi
 
           <fieldset className="flex flex-col gap-3 rounded-2xl border-2 border-dashed p-3">
             <legend className="px-1 font-display font-bold">Nơi nhận hàng tại concert</legend>
-            <div className="flex items-center gap-3">
-              {preview ? (
-                <div className="relative">
-                  <img src={preview} alt="Ảnh điểm nhận hàng" className="size-20 rounded-xl object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => setImageKey(null)}
-                    className="absolute -top-2 -right-2 grid size-6 place-items-center rounded-full bg-plum text-white"
-                    aria-label="Bỏ ảnh"
-                  >
-                    <XIcon className="size-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <div className="grid size-20 place-items-center rounded-xl bg-muted text-muted-foreground">
-                  <ImageIcon />
-                </div>
-              )}
-              <div className="flex flex-col gap-2">
+
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={() => cameraRef.current?.click()} disabled={uploading}>
-                  <CameraIcon /> Chụp ảnh
+                  {uploading ? <Loader2Icon className="animate-spin" /> : <CameraIcon />} Chụp ảnh
                 </Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={uploading}>
-                  <ImageIcon /> {uploading ? "Đang tải…" : "Chọn ảnh"}
+                  <ImageIcon /> {uploading ? "Đang tải…" : "Chọn nhiều ảnh"}
                 </Button>
+                <span className="text-xs text-muted-foreground">{photos.length} ảnh</span>
               </div>
-              <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onPickFile} />
-              <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPickFile} />
+              <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onPickFiles} />
+              <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={onPickFiles} />
+
+              {photos.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  {photos.map((photo, idx) => (
+                    <div key={photo.localId} className="flex items-center gap-2 rounded-xl border bg-card p-2">
+                      <img src={imageUrl(photo.imageKey) ?? undefined} alt={`Ảnh ${idx + 1}`} className="size-16 shrink-0 rounded-lg object-cover" />
+                      <div className="min-w-0 flex-1">
+                        <Input
+                          value={photo.caption}
+                          onChange={(e) => updateCaption(photo.localId, e.target.value)}
+                          placeholder={`Chú thích ảnh ${idx + 1} (không bắt buộc)`}
+                          maxLength={200}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={idx === 0}
+                          onClick={() => movePhoto(idx, -1)}
+                          aria-label="Đưa ảnh lên"
+                        >
+                          <ArrowUpIcon className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={idx === photos.length - 1}
+                          onClick={() => movePhoto(idx, 1)}
+                          aria-label="Đưa ảnh xuống"
+                        >
+                          <ArrowDownIcon className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-destructive"
+                          onClick={() => removePhoto(photo.localId)}
+                          aria-label="Xoá ảnh"
+                        >
+                          <XIcon className="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
+
             <div className="grid gap-1.5">
-              <Label htmlFor="c-note">Chỉ dẫn</Label>
+              <Label htmlFor="c-note">Chỉ dẫn / địa chỉ</Label>
               <Textarea id="c-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder="Ví dụ: cổng số 3, bạn mặc áo cam cầm bảng tên shop" />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="c-time">Giờ nhận hàng</Label>
-              <Input id="c-time" value={timeNote} onChange={(e) => setTimeNote(e.target.value)} maxLength={200} placeholder="Ví dụ: 14:00 đến 17:30 ngày 22/11" />
+              <Input id="c-time" value={timeNote} onChange={(e) => setTimeNote(e.target.value)} maxLength={200} placeholder="Ví dụ: 14:00 đến 17:30 ngày 5/12" />
             </div>
             <div className="grid gap-1.5">
               <Label>Ghim vị trí</Label>

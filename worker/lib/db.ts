@@ -1,11 +1,12 @@
-import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { AccountPurchaseUsage } from "../../shared/purchase-rules";
 import { DEFAULT_SETTINGS, type Settings, settingsSchema } from "../../shared/schemas";
-import type { Customer, OrderDetail, OrderItem, OrderSummary, Product } from "../../shared/types";
+import type { CampaignPickupPhoto, Customer, OrderDetail, OrderItem, OrderSummary, Product } from "../../shared/types";
 import * as schema from "../db/schema";
+import { campaignPickupPhotos, campaigns, customers, orderEvents, orderItems, orders, products, settings } from "../db/schema";
 import { type EventDraft, generateAccessKey, type ItemRow } from "./order-logic";
-import { campaigns, customers, orderEvents, orderItems, orders, products, settings } from "../db/schema";
 
 export function createDb(d1: D1Database) {
   return drizzle(d1, { schema });
@@ -36,6 +37,7 @@ const summaryColumns = {
   feeMode: orders.feeMode,
   feeRate: orders.feeRate,
   feeAmount: orders.feeAmount,
+  discountAmount: orders.discountAmount,
   subtotal: orders.subtotal,
   total: orders.total,
   itemCount,
@@ -84,6 +86,7 @@ export async function findOrderItems(db: DB, orderIds: number[]): Promise<Map<nu
     list.push({
       id: r.id,
       productId: r.productId,
+      productKind: r.productKind,
       name: r.name,
       imageKey: r.imageKey,
       unitPrice: r.unitPrice,
@@ -124,6 +127,55 @@ export async function findCampaign(db: DB, id: number | null) {
   return id ? db.select().from(campaigns).where(eq(campaigns.id, id)).get() : undefined;
 }
 
+export async function findCampaignPickupPhotos(db: DB, campaignIds: number[]): Promise<Map<number, CampaignPickupPhoto[]>> {
+  const map = new Map<number, CampaignPickupPhoto[]>();
+  if (!campaignIds.length) return map;
+  const rows = await db
+    .select()
+    .from(campaignPickupPhotos)
+    .where(inArray(campaignPickupPhotos.campaignId, campaignIds))
+    .orderBy(asc(campaignPickupPhotos.sortOrder), asc(campaignPickupPhotos.id));
+  for (const r of rows) {
+    const list = map.get(r.campaignId) ?? [];
+    list.push(r);
+    map.set(r.campaignId, list);
+  }
+  return map;
+}
+
+/** Tổng số lượng, giá trị hàng (trước giảm giá) và cờ Box thẻ của 1 tài khoản trong 1 đợt bán (bỏ qua đơn đã huỷ). */
+export async function getAccountCampaignUsage(
+  db: DB,
+  campaignId: number,
+  customerId: number,
+  excludeOrderId?: number,
+): Promise<AccountPurchaseUsage> {
+  const conditions: SQL[] = [
+    eq(orders.campaignId, campaignId),
+    eq(orders.customerId, customerId),
+    isNull(orders.cancelledAt),
+  ];
+  if (excludeOrderId) conditions.push(ne(orders.id, excludeOrderId));
+  const row = await db
+    .select({
+      quantity: sql<number>`coalesce(sum(${orderItems.quantity}), 0)`,
+      value: sql<number>`coalesce(sum(${orderItems.unitPrice} * ${orderItems.quantity}), 0)`,
+      hasBox: sql<number>`coalesce(max(case when ${orderItems.productKind} = 'box' or ${products.kind} = 'box' then 1 else 0 end), 0)`,
+      orderCount: sql<number>`count(distinct ${orders.id})`,
+    })
+    .from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .leftJoin(products, eq(products.id, orderItems.productId))
+    .where(and(...conditions))
+    .get();
+  return {
+    quantity: Number(row?.quantity ?? 0),
+    value: Number(row?.value ?? 0),
+    hasBox: Number(row?.hasBox ?? 0) > 0,
+    orderCount: Number(row?.orderCount ?? 0),
+  };
+}
+
 export async function getSettings(db: DB): Promise<Settings> {
   const row = await db.select().from(settings).where(eq(settings.key, "app")).get();
   if (!row) return DEFAULT_SETTINGS;
@@ -140,12 +192,13 @@ export async function saveSettings(db: DB, value: Settings): Promise<void> {
 
 /** Ảnh chỉ được xoá khỏi R2 khi không còn sản phẩm, món trong đơn hay điểm nhận nào dùng. */
 export async function isImageInUse(db: DB, key: string): Promise<boolean> {
-  const [p, i, c] = await Promise.all([
+  const [p, i, c, cp] = await Promise.all([
     db.select({ id: products.id }).from(products).where(eq(products.imageKey, key)).limit(1),
     db.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.imageKey, key)).limit(1),
     db.select({ id: campaigns.id }).from(campaigns).where(eq(campaigns.pickupImageKey, key)).limit(1),
+    db.select({ id: campaignPickupPhotos.id }).from(campaignPickupPhotos).where(eq(campaignPickupPhotos.imageKey, key)).limit(1),
   ]);
-  return p.length > 0 || i.length > 0 || c.length > 0;
+  return p.length > 0 || i.length > 0 || c.length > 0 || cp.length > 0;
 }
 
 /** Tạo đơn với số đơn = lớn nhất + 1 (tính ngay trong câu lệnh insert), thử lại nếu 2 đơn tạo cùng lúc bị trùng số. */
@@ -168,6 +221,7 @@ export function itemInsertValues(orderId: number, items: ItemRow[]) {
   return items.map((i) => ({
     orderId,
     productId: i.productId,
+    productKind: i.productKind,
     name: i.name,
     imageKey: i.imageKey,
     unitPrice: i.unitPrice,

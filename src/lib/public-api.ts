@@ -1,14 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
-import type { PublicCampaign, PublicOrder, PublicProduct, PublicShopInfo } from "@shared/types";
+import type { PublicCampaign, PublicOrder, PublicProduct, PublicPurchaseUsage, PublicShopInfo } from "@shared/types";
 import { api } from "./api";
 
 export function usePublicShop() {
-  return useQuery({ queryKey: ["public", "shop"], queryFn: () => api<PublicShopInfo>("/api/public/shop"), staleTime: 300_000 });
+  return useQuery({ queryKey: ["public", "shop"], queryFn: () => api<PublicShopInfo>("/api/public/shop"), staleTime: 60_000 });
 }
 
 /** Đợt đang mở (mới nhất trước); không có đợt mở thì là đợt gần nhất. */
-export function usePublicCampaigns() {
-  return useQuery({ queryKey: ["public", "campaigns"], queryFn: () => api<PublicCampaign[]>("/api/public/campaigns"), staleTime: 60_000 });
+export function usePublicCampaigns(options?: { refetchOnFocus?: boolean }) {
+  return useQuery({
+    queryKey: ["public", "campaigns"],
+    queryFn: () => api<PublicCampaign[]>("/api/public/campaigns"),
+    staleTime: options?.refetchOnFocus ? 0 : 60_000,
+    refetchOnWindowFocus: options?.refetchOnFocus ?? false,
+  });
 }
 
 export function usePublicProducts(campaignId: number | undefined) {
@@ -17,6 +22,18 @@ export function usePublicProducts(campaignId: number | undefined) {
     queryFn: () => api<PublicProduct[]>(`/api/public/campaigns/${campaignId}/products`),
     enabled: !!campaignId,
     staleTime: 60_000,
+  });
+}
+
+export function usePublicPurchaseUsage(campaignId: number | undefined, socialName: string) {
+  const trimmed = socialName.trim();
+  return useQuery({
+    queryKey: ["public", "usage", campaignId, trimmed.toLowerCase()],
+    queryFn: () =>
+      api<PublicPurchaseUsage>(`/api/public/campaigns/${campaignId}/usage?name=${encodeURIComponent(trimmed)}`),
+    enabled: !!campaignId && trimmed.length > 0,
+    staleTime: 15_000,
+    retry: false,
   });
 }
 

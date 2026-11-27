@@ -11,16 +11,17 @@ import {
   type ProductRef,
   type PublicProductRef,
   resolveItems,
+  validatePublicFulfillment,
   validatePublicOrderProducts,
 } from "./order-logic";
 
 const products = new Map<number, ProductRef>([
-  [1, { id: 1, name: "Móc khoá", variant: "Đỏ", imageKey: "a.webp", price: 50000 }],
-  [2, { id: 2, name: "Card", variant: null, imageKey: null, price: 20000 }],
+  [1, { id: 1, name: "Móc khoá", kind: "merch", variant: "Đỏ", imageKey: "a.webp", price: 50000 }],
+  [2, { id: 2, name: "Card", kind: "pack", variant: null, imageKey: null, price: 20000 }],
 ]);
 
 const existing: ItemRow[] = [
-  { id: 10, productId: 1, name: "Móc khoá – Đỏ", imageKey: "a.webp", unitPrice: 45000, quantity: 1, addedAt: 0 },
+  { id: 10, productId: 1, productKind: "merch", name: "Móc khoá – Đỏ", imageKey: "a.webp", unitPrice: 45000, quantity: 1, addedAt: 0 },
 ];
 
 const baseState: OrderState = {
@@ -48,8 +49,8 @@ describe("resolveItems", () => {
       999,
     );
     expect(r.items).toHaveLength(2);
-    expect(r.items[0]).toMatchObject({ id: 10, unitPrice: 45000, quantity: 2 });
-    expect(r.items[1]).toMatchObject({ id: null, productId: 2, unitPrice: 20000, quantity: 3, addedAt: 999 });
+    expect(r.items[0]).toMatchObject({ id: 10, unitPrice: 45000, quantity: 2, productKind: "merch" });
+    expect(r.items[1]).toMatchObject({ id: null, productId: 2, unitPrice: 20000, quantity: 3, productKind: "pack", addedAt: 999 });
     expect(r.addedQuantity).toBe(4);
     expect(r.removedIds).toEqual([]);
   });
@@ -82,9 +83,9 @@ describe("resolveItems", () => {
 
 describe("validatePublicOrderProducts", () => {
   const publicProducts = new Map<number, PublicProductRef>([
-    [1, { id: 1, name: "Móc khoá", variant: "Đỏ", imageKey: null, price: 50000, isActive: true, soldOut: false }],
-    [2, { id: 2, name: "Áo", variant: "Size M", imageKey: null, price: 350000, isActive: true, soldOut: true }],
-    [3, { id: 3, name: "Mũ", variant: null, imageKey: null, price: 200000, isActive: false, soldOut: false }],
+    [1, { id: 1, name: "Móc khoá", kind: "merch", variant: "Đỏ", imageKey: null, price: 50000, isActive: true, soldOut: false }],
+    [2, { id: 2, name: "Áo", kind: "merch", variant: "Size M", imageKey: null, price: 350000, isActive: true, soldOut: true }],
+    [3, { id: 3, name: "Mũ", kind: "merch", variant: null, imageKey: null, price: 200000, isActive: false, soldOut: false }],
   ]);
 
   it("cho phép đặt món đang bán và chưa sold out", () => {
@@ -103,13 +104,32 @@ describe("validatePublicOrderProducts", () => {
   });
 });
 
+describe("validatePublicFulfillment", () => {
+  it("chấp nhận DAY 3 trước mốc hết hạn và từ chối sau 2026-12-06 00:00:00 VN", () => {
+    expect(() => validatePublicFulfillment("concert_day3", Date.parse("2026-12-05T23:59:59+07:00"))).not.toThrow();
+    expect(() => validatePublicFulfillment("concert_day3", Date.parse("2026-12-06T00:00:00+07:00"))).toThrow(BusinessError);
+  });
+
+  it("từ chối DAY 4 sau 2026-12-07 00:00:00 VN, luôn chấp nhận SG", () => {
+    expect(() => validatePublicFulfillment("concert_day4", Date.parse("2026-12-06T23:59:59+07:00"))).not.toThrow();
+    expect(() => validatePublicFulfillment("concert_day4", Date.parse("2026-12-07T00:00:00+07:00"))).toThrow(BusinessError);
+    expect(() => validatePublicFulfillment("sg_pickup", Date.parse("2027-01-01T00:00:00+07:00"))).not.toThrow();
+  });
+});
+
 describe("evaluateItemUpdate", () => {
   const items: ItemRow[] = [{ ...existing[0], quantity: 2 }];
 
   it("thêm món vào đơn đã soạn xong thì lùi về đang soạn", () => {
     const r = evaluateItemUpdate({ ...baseState, status: "ready" }, items, 1, "per_item", 5000);
     expect(r.revertedToPreparing).toBe(true);
-    expect(r).toMatchObject({ subtotal: 90000, feeAmount: 10000, total: 100000 });
+    expect(r).toMatchObject({ subtotal: 90000, feeAmount: 10000, discountAmount: 0, total: 100000 });
+  });
+
+  it("sửa đơn lên 4 món được áp dụng khuyến mãi 20.000đ", () => {
+    const fourItems: ItemRow[] = [{ ...existing[0], quantity: 4 }];
+    const r = evaluateItemUpdate(baseState, fourItems, 3, "per_item", 0);
+    expect(r).toMatchObject({ subtotal: 180000, feeAmount: 0, discountAmount: 20000, total: 160000 });
   });
 
   it("chỉ giảm món thì vẫn giữ đã soạn xong", () => {
@@ -194,7 +214,7 @@ describe("describeItemChanges", () => {
   it("tóm tắt thêm, bớt, đổi số lượng", () => {
     const after: ItemRow[] = [
       { ...existing[0], quantity: 3 },
-      { id: null, productId: 2, name: "Card", imageKey: null, unitPrice: 20000, quantity: 1, addedAt: 1 },
+      { id: null, productId: 2, productKind: "pack", name: "Card", imageKey: null, unitPrice: 20000, quantity: 1, addedAt: 1 },
     ];
     expect(describeItemChanges(existing, after)).toBe("Móc khoá – Đỏ: 1 → 3; +Card ×1");
     expect(describeItemChanges(existing, existing)).toBeNull();

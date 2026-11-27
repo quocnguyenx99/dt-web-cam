@@ -118,13 +118,21 @@ export default function OrderDetailPage() {
             <dt>Tiền hàng</dt>
             <dd>{formatVnd(order.subtotal)}</dd>
           </div>
-          <div className="flex justify-between text-muted-foreground">
-            <dt>
-              Phí cam ({FEE_MODE_LABEL[order.feeMode].toLowerCase()}
-              {order.feeMode === "per_item" ? ` ${formatVnd(order.feeRate)}/món` : ""})
-            </dt>
-            <dd>{formatVnd(order.feeAmount)}</dd>
-          </div>
+          {order.discountAmount > 0 && (
+            <div className="flex justify-between font-medium text-success">
+              <dt>Khuyến mãi</dt>
+              <dd>-{formatVnd(order.discountAmount)}</dd>
+            </div>
+          )}
+          {order.feeAmount > 0 && (
+            <div className="flex justify-between text-muted-foreground">
+              <dt>
+                Phí cam ({FEE_MODE_LABEL[order.feeMode].toLowerCase()}
+                {order.feeMode === "per_item" ? ` ${formatVnd(order.feeRate)}/món` : ""})
+              </dt>
+              <dd>{formatVnd(order.feeAmount)}</dd>
+            </div>
+          )}
           {order.fulfillment === "sg_ship" && (
             <div className="flex justify-between text-muted-foreground">
               <dt>Phí ship</dt>
@@ -158,7 +166,7 @@ export default function OrderDetailPage() {
       </Card>
 
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="outline" onClick={() => copy(buildOrderMessage(order, settings.data?.shopName ?? ""), "Đã copy tin nhắn, dán vào Messenger/Zalo cho khách")}>
+        <Button variant="outline" onClick={() => copy(buildOrderMessage(order, settings.data?.shopName ?? ""), "Đã copy tin nhắn, dán vào inbox cho khách")}>
           <CopyIcon /> Copy tin nhắn
         </Button>
         <Button variant="outline" onClick={() => copy(billLink(order), "Đã copy link bill")}>

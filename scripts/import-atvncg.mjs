@@ -1,7 +1,7 @@
-// Nhập hoặc đồng bộ sản phẩm (ảnh, tên, giá) từ 1 bộ sưu tập trên benandtod.com qua API.
+// Nhập hoặc đồng bộ sản phẩm (ảnh, tên, giá, trạng thái sold out) từ 1 bộ sưu tập trên benandtod.com qua API.
 // Cách dùng:
 //   Tạo đợt mới: npm run import:atvncg [-- --dry] [--base http://localhost:5173] [--name ATVNCG26]
-//   Đồng bộ đợt cũ: npm run import:atvncg -- --sync <campaignId> [--dry] [--base http://localhost:5173]
+//   Đồng bộ đợt cũ: npm run import:atvncg -- --sync <campaignId> [--apply-soldout] [--dry] [--base http://localhost:5173]
 // Mỗi size/màu là 1 món; khi tạo mới, size/màu đang hết hàng trên web được tạo ở trạng thái Ngừng bán.
 import { readFileSync } from "node:fs";
 
@@ -15,6 +15,7 @@ const COLLECTION_URL = opt("--url", "https://benandtod.com/collections/atvncg26"
 const CAMPAIGN_NAME = opt("--name", "ATVNCG26");
 const SYNC_ARG = opt("--sync", null);
 const DRY = args.includes("--dry");
+const APPLY_SOLDOUT = args.includes("--apply-soldout");
 
 function getPassword() {
   if (process.env.SEED_PASSWORD) return process.env.SEED_PASSWORD;
@@ -138,6 +139,7 @@ if (SYNC_ARG !== null) {
   const unchanged = [];
   const toAdd = [];
   const toUpdatePrice = [];
+  const toUpdateSoldOut = [];
   const availabilityMismatches = [];
 
   for (const r of rows) {
@@ -152,12 +154,19 @@ if (SYNC_ARG !== null) {
     } else {
       unchanged.push(cur);
     }
+    if (Boolean(cur.isActive)) {
+      const desiredSoldOut = !r.isActive;
+      if (Boolean(cur.soldOut) !== desiredSoldOut) {
+        toUpdateSoldOut.push({ cur, nextSoldOut: desiredSoldOut });
+      }
+    }
     if (Boolean(cur.isActive) !== Boolean(r.isActive)) {
       availabilityMismatches.push({
         id: cur.id,
         name: cur.name,
         variant: cur.variant,
         localActive: Boolean(cur.isActive),
+        localSoldOut: Boolean(cur.soldOut),
         webAvailable: Boolean(r.isActive),
       });
     }
@@ -166,7 +175,7 @@ if (SYNC_ARG !== null) {
   const localOnly = existing.filter((p) => !matchedIds.has(p.id));
 
   console.log(
-    `[SYNC${DRY ? " DRY" : ""}] Đợt ${campaignId}: website ${rows.length} món, local ${existing.length} món`,
+    `[SYNC${DRY ? " DRY" : ""}${APPLY_SOLDOUT ? " +SOLDOUT" : ""}] Đợt ${campaignId}: website ${rows.length} món, local ${existing.length} món`,
   );
   console.log(`- Unchanged (giữ nguyên giá): ${unchanged.length}`);
   console.log(`- Added (thiếu ở local): ${toAdd.length}`);
@@ -177,9 +186,16 @@ if (SYNC_ARG !== null) {
   for (const { cur, nextPrice } of toUpdatePrice) {
     console.log(`  ~ ${formatLabel(cur)}: ${cur.price} → ${nextPrice}`);
   }
-  console.log(`- Availability mismatches (không tự đổi isActive): ${availabilityMismatches.length}`);
-  for (const m of availabilityMismatches) {
-    console.log(`  ! #${m.id} ${formatLabel(m)}: local=${m.localActive ? "active" : "inactive"} vs web=${m.webAvailable ? "available" : "unavailable"}`);
+  if (APPLY_SOLDOUT) {
+    console.log(`- Sold-out changes (--apply-soldout, chỉ trên món đang mở bán, giữ isActive=true): ${toUpdateSoldOut.length}`);
+    for (const { cur, nextSoldOut } of toUpdateSoldOut) {
+      console.log(`  ! #${cur.id} ${formatLabel(cur)}: soldOut ${Boolean(cur.soldOut)} → ${nextSoldOut}`);
+    }
+  } else {
+    console.log(`- Availability mismatches (không tự đổi isActive): ${availabilityMismatches.length}`);
+    for (const m of availabilityMismatches) {
+      console.log(`  ! #${m.id} ${formatLabel(m)}: local=${m.localActive ? "active" : "inactive"}${m.localSoldOut ? "/soldOut" : ""} vs web=${m.webAvailable ? "available" : "unavailable"}`);
+    }
   }
   if (localOnly.length) {
     console.log(`- Chỉ có ở local (không thấy trên web): ${localOnly.length}`);
@@ -195,27 +211,45 @@ if (SYNC_ARG !== null) {
     await call("POST", "/api/products", {
       campaignId,
       name: r.name,
+      kind: "merch",
       collection: r.collection,
       variant: r.variant,
       price: r.price,
-      isActive: r.isActive,
-      soldOut: false,
+      isActive: APPLY_SOLDOUT ? true : r.isActive,
+      soldOut: APPLY_SOLDOUT ? !r.isActive : false,
       imageKey: keyOf.get(r.image) ?? null,
     });
   }
+
+  // Gom các món cần cập nhật giá và/hoặc soldOut
+  const updates = new Map();
   for (const { cur, nextPrice } of toUpdatePrice) {
+    updates.set(cur.id, { cur, price: nextPrice, soldOut: Boolean(cur.soldOut) });
+  }
+  if (APPLY_SOLDOUT) {
+    for (const { cur, nextSoldOut } of toUpdateSoldOut) {
+      const entry = updates.get(cur.id) ?? { cur, price: cur.price, soldOut: Boolean(cur.soldOut) };
+      entry.soldOut = nextSoldOut;
+      updates.set(cur.id, entry);
+    }
+  }
+
+  for (const { cur, price, soldOut } of updates.values()) {
     await call("PUT", `/api/products/${cur.id}`, {
       campaignId: cur.campaignId,
       name: cur.name,
+      kind: cur.kind ?? "merch",
       collection: cur.collection,
       variant: cur.variant,
-      price: nextPrice,
+      price,
       imageKey: cur.imageKey,
       isActive: cur.isActive,
-      soldOut: cur.soldOut ?? false,
+      soldOut,
     });
   }
-  console.log(`✓ Đồng bộ xong đợt ${campaignId}: thêm ${toAdd.length}, cập nhật giá ${toUpdatePrice.length}`);
+  console.log(
+    `✓ Đồng bộ xong đợt ${campaignId}: thêm ${toAdd.length}, cập nhật giá ${toUpdatePrice.length}${APPLY_SOLDOUT ? `, cập nhật soldOut ${toUpdateSoldOut.length}` : ""}`,
+  );
   process.exit(0);
 }
 
@@ -235,6 +269,7 @@ for (const r of rows) {
   await call("POST", "/api/products", {
     campaignId: campaign.id,
     name: r.name,
+    kind: "merch",
     collection: r.collection,
     variant: r.variant,
     price: r.price,

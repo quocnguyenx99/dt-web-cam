@@ -1,5 +1,15 @@
 import { z } from "zod";
-import { FEE_MODES, FULFILLMENTS, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES, PLATFORMS, STOCK_LOCATIONS } from "./constants";
+import {
+  FEE_MODES,
+  FULFILLMENTS,
+  ORDER_STATUSES,
+  PAYMENT_METHODS,
+  PAYMENT_STATUSES,
+  PLATFORMS,
+  PRODUCT_KINDS,
+  PUBLIC_FULFILLMENTS,
+  STOCK_LOCATIONS,
+} from "./constants";
 
 const money = z.coerce.number().int("Phải là số nguyên").min(0, "Không được âm").max(1_000_000_000);
 const optionalText = (max: number) =>
@@ -10,6 +20,14 @@ const optionalText = (max: number) =>
     .optional()
     .nullable()
     .transform((v) => (v ? v : null));
+
+export const DEFAULT_PURCHASE_RULES = [
+  "🐰 Rule mua hàng",
+  "• Mỗi tài khoản Threads được mua tối đa 5 món, tổng không quá 800.000đ (cộng dồn tất cả đơn bạn đã đặt).",
+  "• Đơn có Box thẻ 1.200.000đ: tối đa 3 món, tổng không quá 1.600.000đ.",
+  "• Đơn từ 4 món được giảm ngay 20.000đ.",
+  "• Bạn có thể đặt nhiều đơn, miễn tổng các đơn vẫn đúng rule nha!",
+].join("\n");
 
 export const loginSchema = z.object({
   password: z.string().min(1, "Nhập mật khẩu"),
@@ -25,6 +43,13 @@ export const trackSchema = z.object({
   name: z.string().trim().min(1, "Nhập tên social bạn dùng khi đặt").max(100),
 });
 
+export const pickupPhotoInputSchema = z.object({
+  id: z.number().int().positive().optional(),
+  imageKey: z.string().trim().min(1).max(200),
+  caption: optionalText(200),
+});
+export type PickupPhotoInput = z.input<typeof pickupPhotoInputSchema>;
+
 export const campaignInputSchema = z.object({
   name: z.string().trim().min(1, "Nhập tên đợt").max(80),
   isOpen: z.boolean().default(true),
@@ -34,6 +59,8 @@ export const campaignInputSchema = z.object({
   pickupLat: z.number().min(-90).max(90).nullable().optional().transform((v) => v ?? null),
   pickupLng: z.number().min(-180).max(180).nullable().optional().transform((v) => v ?? null),
   pickupMapsUrl: optionalText(500),
+  /** Danh sách ảnh điểm nhận hàng (theo thứ tự hiển thị) */
+  pickupPhotos: z.array(pickupPhotoInputSchema).max(30).optional(),
   /** Chỉ dùng khi tạo đợt: sao chép danh sách món từ đợt này */
   copyFromCampaignId: z.number().int().positive().nullable().optional(),
 });
@@ -43,6 +70,7 @@ export const productInputSchema = z.object({
   campaignId: z.number().int().positive(),
   name: z.string().trim().min(1, "Nhập tên sản phẩm").max(120),
   price: money,
+  kind: z.enum(PRODUCT_KINDS).default("merch"),
   collection: optionalText(80),
   variant: optionalText(80),
   imageKey: optionalText(200),
@@ -67,8 +95,8 @@ export const orderLineSchema = z.object({
 export type OrderLineInput = z.infer<typeof orderLineSchema>;
 
 export const feeSchema = z.object({
-  feeMode: z.enum(FEE_MODES),
-  feeRate: money,
+  feeMode: z.enum(FEE_MODES).default("per_item"),
+  feeRate: money.default(0),
 });
 
 /** Hình thức nhận + thông tin ship (bắt buộc khi ship). */
@@ -114,22 +142,23 @@ export const updateOrderSchema = feeSchema
   .superRefine(requireShipInfo);
 export type UpdateOrderInput = z.input<typeof updateOrderSchema>;
 
-/** Khách tự đặt hàng trên web. */
-export const publicOrderSchema = z
-  .object({
-    campaignId: z.number().int().positive(),
-    socialName: z.string().trim().min(1, "Nhập tên social để shop nhận ra bạn").max(100),
-    platform: z.enum(PLATFORMS).nullable().optional(),
-    items: z
-      .array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().min(1).max(99) }))
-      .min(1, "Chọn ít nhất 1 món")
-      .max(50),
-    customerNote: optionalText(300),
-    /** Bẫy bot: ô ẩn, người thật không điền */
-    website: z.string().max(0).optional(),
-    ...deliveryFields,
-  })
-  .superRefine(requireShipInfo);
+/** Khách tự đặt hàng trên web (chỉ cho chọn các hình thức nhận công khai). */
+export const publicOrderSchema = z.object({
+  campaignId: z.number().int().positive(),
+  socialName: z.string().trim().min(1, "Nhập tên Threads để shop nhận ra bạn").max(100),
+  platform: z.enum(PLATFORMS).nullable().optional(),
+  items: z
+    .array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().min(1).max(99) }))
+    .min(1, "Chọn ít nhất 1 món")
+    .max(50),
+  customerNote: optionalText(300),
+  /** Bẫy bot: ô ẩn, người thật không điền */
+  website: z.string().max(0).optional(),
+  fulfillment: z.enum(PUBLIC_FULFILLMENTS, { message: "Chọn cách nhận hàng hợp lệ" }),
+  recipientName: optionalText(100),
+  recipientPhone: optionalText(20),
+  recipientAddress: optionalText(300),
+});
 export type PublicOrderInput = z.input<typeof publicOrderSchema>;
 
 export const orderStateSchema = z
@@ -173,9 +202,10 @@ export const settingsSchema = z.object({
   shopName: z.string().trim().min(1).max(80),
   contactUrl: optionalText(300),
   contactNote: optionalText(300),
-  feeMode: z.enum(FEE_MODES),
-  feeRate: money,
-  /** Mã BIN ngân hàng (6 số, theo NAPAS) để tạo QR chuyển khoản */
+  purchaseRules: optionalText(2000),
+  feeMode: z.enum(FEE_MODES).default("per_item"),
+  feeRate: money.default(0),
+  /** Mã BIN ngân hàng (6 số, theo NAPAS) để tạo QR chuyển khoản (legacy) */
   bankBin: optionalText(10),
   bankName: optionalText(60),
   bankAccount: optionalText(30),
@@ -184,9 +214,10 @@ export const settingsSchema = z.object({
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = {
-  shopName: "Đơn Cam",
-  contactUrl: null,
+  shopName: "Pick merch - raspberrycardinal",
+  contactUrl: "https://www.threads.com/@raspberrycardinal",
   contactNote: null,
+  purchaseRules: DEFAULT_PURCHASE_RULES,
   feeMode: "per_item",
   feeRate: 0,
   bankBin: null,

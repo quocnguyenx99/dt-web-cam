@@ -2,8 +2,10 @@ import { AlertTriangleIcon, ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, Use
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { FEE_MODE_LABEL, FEE_MODES, type FeeMode, FULFILLMENT_LABEL, FULFILLMENTS, type Fulfillment, PLATFORM_LABEL } from "@shared/constants";
+import { FULFILLMENT_LABEL, FULFILLMENTS, type Fulfillment, PLATFORM_LABEL, type ProductKind } from "@shared/constants";
+import { getAvailablePublicFulfillments } from "@shared/fulfillment";
 import { calcTotals } from "@shared/pricing";
+import { EMPTY_PURCHASE_USAGE, evaluatePurchaseRules } from "@shared/purchase-rules";
 import type { Customer, CustomerWithOpenOrders, OrderDetail, Product } from "@shared/types";
 import { CustomerPicker, MergePrompt } from "@/components/customer-picker";
 import { ProductImage } from "@/components/order-bits";
@@ -11,19 +13,20 @@ import { ProductPicker } from "@/components/product-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input, NativeSelect, Textarea } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { useCurrentCampaign } from "@/lib/campaign";
 import { formatVnd } from "@/lib/format";
+import { useAdminPurchaseUsage, useCreateOrder, useCustomer, useOrder, useUpdateOrder } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { useCreateOrder, useCustomer, useOrder, useSettings, useUpdateOrder } from "@/lib/queries";
 
 interface CartLine {
   key: string;
   itemId?: number;
   productId: number | null;
+  productKind: ProductKind;
   name: string;
   imageKey: string | null;
   unitPrice: number;
@@ -56,7 +59,6 @@ export default function OrderFormPage() {
 function OrderEditor({ existing }: { existing?: OrderDetail }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const settings = useSettings();
   const createOrder = useCreateOrder();
   const updateOrder = useUpdateOrder();
   const current = useCurrentCampaign().campaign;
@@ -70,30 +72,25 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
         key: `i${i.id}`,
         itemId: i.id,
         productId: i.productId,
+        productKind: i.productKind,
         name: i.name,
         imageKey: i.imageKey,
         unitPrice: i.unitPrice,
         quantity: i.quantity,
       })) ?? [],
   );
-  const [feeMode, setFeeMode] = useState<FeeMode>(existing?.feeMode ?? "per_item");
-  const [feeRate, setFeeRate] = useState<number>(existing?.feeRate ?? 0);
-  const [feeTouched, setFeeTouched] = useState(!!existing);
+  // Đơn mới không thu phí cam (feeRate = 0); đơn cũ giữ lại phí nếu có
+  const feeMode = existing?.feeMode ?? "per_item";
+  const feeRate = existing?.feeRate ?? 0;
   const [note, setNote] = useState(existing?.noteInternal ?? "");
-  const [fulfillment, setFulfillment] = useState<Fulfillment>(existing?.fulfillment ?? "concert");
+  const [fulfillment, setFulfillment] = useState<Fulfillment>(
+    () => existing?.fulfillment ?? getAvailablePublicFulfillments(Date.now())[0]?.value ?? "sg_pickup",
+  );
   const [recipientName, setRecipientName] = useState(existing?.recipientName ?? "");
   const [recipientPhone, setRecipientPhone] = useState(existing?.recipientPhone ?? "");
   const [recipientAddress, setRecipientAddress] = useState(existing?.recipientAddress ?? "");
   const [shippingFee, setShippingFee] = useState<number | null>(existing?.shippingFee ?? null);
   const [changingCustomer, setChangingCustomer] = useState(false);
-
-  // Đơn mới: điền phí cam mặc định từ Cài đặt
-  useEffect(() => {
-    if (!feeTouched && settings.data) {
-      setFeeMode(settings.data.feeMode);
-      setFeeRate(settings.data.feeRate);
-    }
-  }, [settings.data, feeTouched]);
 
   // Mở từ "Tạo đơn mới cho khách này" (?customerId=) → chọn sẵn khách, vẫn hỏi gộp nếu có đơn mở
   const presetId = Number(searchParams.get("customerId")) || undefined;
@@ -104,6 +101,18 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
     selectCustomer({ ...preset.data.customer, openOrders, orderCount: preset.data.orders.length });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset.data]);
+
+  const usageQuery = useAdminPurchaseUsage(campaignId, customer?.id, existing?.id);
+  const existingUsage = usageQuery.data ?? EMPTY_PURCHASE_USAGE;
+  const purchaseRuleCheck = useMemo(
+    () =>
+      evaluatePurchaseRules(
+        existingUsage,
+        cart.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, kind: l.productKind })),
+        customer?.socialName,
+      ),
+    [existingUsage, cart, customer?.socialName],
+  );
 
   const shipping = fulfillment === "sg_ship" ? shippingFee : null;
   const totals = calcTotals(cart, feeMode, feeRate, shipping);
@@ -118,7 +127,18 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
       const idx = prev.findIndex((l) => l.productId === p.id);
       if (idx >= 0) return prev.map((l, i) => (i === idx ? { ...l, quantity: l.quantity + 1 } : l));
       const name = p.variant ? `${p.name} – ${p.variant}` : p.name;
-      return [...prev, { key: `p${p.id}-${Date.now()}`, productId: p.id, name, imageKey: p.imageKey, unitPrice: p.price, quantity: 1 }];
+      return [
+        ...prev,
+        {
+          key: `p${p.id}-${Date.now()}`,
+          productId: p.id,
+          productKind: p.kind,
+          name,
+          imageKey: p.imageKey,
+          unitPrice: p.price,
+          quantity: 1,
+        },
+      ];
     });
   }
 
@@ -159,7 +179,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
           input: { customerId: customer.id, items, feeMode, feeRate, noteInternal: note, ...delivery },
         });
         toast.success(`Đã lưu đơn #${res.order.code}`);
-        if (res.revertedToPreparing) toast.info("Đơn đã chuyển về \"Đã tiếp nhận\" vì có món mới");
+        if (res.revertedToPreparing) toast.info('Đơn đã chuyển về "Đã tiếp nhận" vì có món mới');
         if (res.revertedToUnpaid) toast.warning(`Đơn chuyển về "Chưa thu" – cần thu thêm ${formatVnd(res.extraToCollect)}`);
         navigate(`/admin/orders/${existing.id}`, { replace: true });
       } else {
@@ -193,7 +213,15 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold">{customer.socialName}</p>
-              {customer.platform && <p className="text-xs text-muted-foreground">{PLATFORM_LABEL[customer.platform]}</p>}
+              <p className="text-xs text-muted-foreground">
+                {customer.platform ? `${PLATFORM_LABEL[customer.platform]}` : ""}
+                {existingUsage.orderCount > 0 && (
+                  <>
+                    {customer.platform ? " · " : ""}
+                    Đã đặt {existingUsage.quantity} món ({formatVnd(existingUsage.value)}) trong đợt này
+                  </>
+                )}
+              </p>
             </div>
             <Button
               variant="ghost"
@@ -318,44 +346,10 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
             </Card>
           </section>
 
-          {/* 5. Phí & ghi chú */}
+          {/* 5. Ghi chú & tổng kết */}
           <section className="flex flex-col gap-3">
-            <h2 className="text-base font-bold">5. Phí cam & ghi chú</h2>
+            <h2 className="text-base font-bold">5. Ghi chú & tổng kết</h2>
             <Card className="flex flex-col gap-4 p-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="fee-mode">Cách tính phí</Label>
-                  <NativeSelect
-                    id="fee-mode"
-                    value={feeMode}
-                    onChange={(e) => {
-                      setFeeTouched(true);
-                      setFeeMode(e.target.value as FeeMode);
-                    }}
-                  >
-                    {FEE_MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {FEE_MODE_LABEL[m]}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="fee-rate">{feeMode === "per_item" ? "Phí mỗi món (đ)" : "Phí cả đơn (đ)"}</Label>
-                  <Input
-                    id="fee-rate"
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    step={1000}
-                    value={feeRate}
-                    onChange={(e) => {
-                      setFeeTouched(true);
-                      setFeeRate(Math.max(0, Math.floor(Number(e.target.value) || 0)));
-                    }}
-                  />
-                </div>
-              </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="note">Ghi chú nội bộ (khách không thấy)</Label>
                 <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="vd: khách hẹn nhận chiều thứ 7" />
@@ -365,10 +359,18 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                   <dt>Tiền hàng</dt>
                   <dd>{formatVnd(totals.subtotal)}</dd>
                 </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <dt>Phí cam</dt>
-                  <dd>{formatVnd(totals.feeAmount)}</dd>
-                </div>
+                {totals.discountAmount > 0 && (
+                  <div className="flex justify-between font-medium text-success">
+                    <dt>Khuyến mãi</dt>
+                    <dd>-{formatVnd(totals.discountAmount)}</dd>
+                  </div>
+                )}
+                {totals.feeAmount > 0 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <dt>Phí cam</dt>
+                    <dd>{formatVnd(totals.feeAmount)}</dd>
+                  </div>
+                )}
                 {fulfillment === "sg_ship" && (
                   <div className="flex justify-between text-muted-foreground">
                     <dt>Phí ship</dt>
@@ -382,6 +384,16 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
               </dl>
             </Card>
           </section>
+
+          {cart.length > 0 && !purchaseRuleCheck.ok && purchaseRuleCheck.message && (
+            <div role="alert" className="flex gap-2 rounded-xl border border-warning/60 bg-warning/15 p-3 text-sm">
+              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+              <div className="flex flex-col gap-1">
+                <p className="font-semibold">Cảnh báo vượt rule mua hàng (admin vẫn có thể lưu)</p>
+                <p>{purchaseRuleCheck.message}</p>
+              </div>
+            </div>
+          )}
 
           {(willRevertStatus || willRevertPayment) && (
             <div className="flex gap-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
@@ -400,7 +412,9 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
           <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 border-t bg-background/95 px-4 py-3 backdrop-blur md:bottom-0 md:pl-60">
             <div className="mx-auto flex max-w-3xl items-center gap-3">
               <div className="flex-1">
-                <p className="text-xs text-muted-foreground">{totals.quantity} món</p>
+                <p className="text-xs text-muted-foreground">
+                  {totals.quantity} món{totals.discountAmount > 0 ? ` · Giảm ${formatVnd(totals.discountAmount)}` : ""}
+                </p>
                 <p className="text-lg font-bold text-primary">{formatVnd(totals.total)}</p>
               </div>
               <Button size="lg" onClick={save} disabled={pending || !cart.length}>

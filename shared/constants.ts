@@ -13,6 +13,15 @@ export type FeeMode = (typeof FEE_MODES)[number];
 export const PLATFORMS = ["facebook", "instagram", "zalo", "tiktok", "threads", "other"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
+export const PRODUCT_KINDS = ["merch", "pack", "box"] as const;
+export type ProductKind = (typeof PRODUCT_KINDS)[number];
+
+export const PRODUCT_KIND_LABEL: Record<ProductKind, string> = {
+  merch: "Merch",
+  pack: "Pack thẻ",
+  box: "Box thẻ",
+};
+
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   pending: "Chờ shop xác nhận",
   preparing: "Đã tiếp nhận",
@@ -46,12 +55,21 @@ export const ADDED_LATER_THRESHOLD_MS = 60_000;
 export const ORDER_SOURCES = ["admin", "customer"] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 
-export const FULFILLMENTS = ["concert", "sg_pickup", "sg_ship"] as const;
+/** Các lựa chọn khách được chọn khi tự đặt hàng. */
+export const PUBLIC_FULFILLMENTS = ["concert_day3", "concert_day4", "sg_pickup"] as const;
+export type PublicFulfillment = (typeof PUBLIC_FULFILLMENTS)[number];
+
+/** Bao gồm cả giá trị cũ (concert, sg_ship) để đơn lịch sử vẫn hợp lệ. */
+export const FULFILLMENTS = ["concert_day3", "concert_day4", "sg_pickup", "concert", "sg_ship"] as const;
 export type Fulfillment = (typeof FULFILLMENTS)[number];
 
+export const CONCERT_FULFILLMENTS = ["concert", "concert_day3", "concert_day4"] as const;
+
 export const FULFILLMENT_LABEL: Record<Fulfillment, string> = {
+  concert_day3: "Nhận tại concert DAY 3",
+  concert_day4: "Nhận tại concert DAY 4",
+  sg_pickup: "Nhận tại SG",
   concert: "Nhận tại concert",
-  sg_pickup: "SG – tự đến lấy",
   sg_ship: "SG – ship tận nơi",
 };
 
@@ -60,9 +78,13 @@ export type StockLocation = (typeof STOCK_LOCATIONS)[number];
 
 export const LOCATION_LABEL: Record<StockLocation, string> = { warehouse: "Kho (khách sạn)", concert: "Tại concert" };
 
-/** Đơn concert trả bằng hàng mang tới concert; đơn SG lấy từ kho. */
+export function isConcertFulfillment(fulfillment: Fulfillment): boolean {
+  return fulfillment === "concert" || fulfillment === "concert_day3" || fulfillment === "concert_day4";
+}
+
+/** Đơn concert (gồm DAY 3, DAY 4 và đơn cũ) trả bằng hàng mang tới concert; đơn SG lấy từ kho. */
 export function locationOf(fulfillment: Fulfillment): StockLocation {
-  return fulfillment === "concert" ? "concert" : "warehouse";
+  return isConcertFulfillment(fulfillment) ? "concert" : "warehouse";
 }
 
 export const STOCK_KINDS = ["purchase", "transfer", "adjust"] as const;

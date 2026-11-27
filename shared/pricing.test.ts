@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeName } from "./normalize";
-import { calcFee, calcTotals } from "./pricing";
+import { calcDiscount, calcFee, calcTotals, PROMO_DISCOUNT_AMOUNT, PROMO_MIN_QUANTITY } from "./pricing";
 import { buildVietQr, crc16, transferNote } from "./vietqr";
 
 describe("normalizeName", () => {
@@ -16,16 +16,49 @@ describe("normalizeName", () => {
 });
 
 describe("pricing", () => {
-  it("phí theo món nhân tổng số lượng", () => {
+  it("phí theo món nhân tổng số lượng (legacy)", () => {
     expect(calcFee("per_item", 5000, 3)).toBe(15000);
   });
-  it("phí theo đơn cố định", () => {
+  it("phí theo đơn cố định (legacy)", () => {
     expect(calcFee("per_order", 20000, 7)).toBe(20000);
   });
   it("phí 0 thì không tính", () => {
     expect(calcFee("per_order", 0, 7)).toBe(0);
+    expect(calcFee("per_item", 0, 5)).toBe(0);
   });
-  it("tổng tiền = tiền hàng + phí", () => {
+  it("khuyến mãi: dưới 4 món không giảm, từ 4 món trở lên giảm 20.000đ mỗi đơn", () => {
+    expect(PROMO_MIN_QUANTITY).toBe(4);
+    expect(PROMO_DISCOUNT_AMOUNT).toBe(20000);
+    expect(calcDiscount(0)).toBe(0);
+    expect(calcDiscount(1)).toBe(0);
+    expect(calcDiscount(3)).toBe(0);
+    expect(calcDiscount(4)).toBe(20000);
+    expect(calcDiscount(5)).toBe(20000);
+    expect(calcDiscount(10)).toBe(20000);
+  });
+  it("tổng tiền đơn mới (phí = 0) với < 4 món không giảm giá", () => {
+    const t = calcTotals([
+      { unitPrice: 120000, quantity: 2 },
+      { unitPrice: 150000, quantity: 1 },
+    ]);
+    expect(t).toEqual({ subtotal: 390000, quantity: 3, feeAmount: 0, discountAmount: 0, total: 390000 });
+  });
+  it("tổng tiền đơn mới với đúng 4 món được giảm 20.000đ", () => {
+    const t = calcTotals([
+      { unitPrice: 120000, quantity: 3 },
+      { unitPrice: 150000, quantity: 1 },
+    ]);
+    expect(t).toEqual({ subtotal: 510000, quantity: 4, feeAmount: 0, discountAmount: 20000, total: 490000 });
+  });
+  it("tổng tiền đơn 5 món vẫn giảm cố định 20.000đ mỗi đơn", () => {
+    const t = calcTotals([{ unitPrice: 120000, quantity: 5 }]);
+    expect(t).toEqual({ subtotal: 600000, quantity: 5, feeAmount: 0, discountAmount: 20000, total: 580000 });
+  });
+  it("giảm giá không làm tổng tiền bị âm khi subtotal < 20.000đ", () => {
+    const t = calcTotals([{ unitPrice: 1000, quantity: 4 }]);
+    expect(t).toEqual({ subtotal: 4000, quantity: 4, feeAmount: 0, discountAmount: 4000, total: 0 });
+  });
+  it("giữ tương thích đơn cũ có phí cam", () => {
     const t = calcTotals(
       [
         { unitPrice: 100000, quantity: 2 },
@@ -34,7 +67,7 @@ describe("pricing", () => {
       "per_item",
       10000,
     );
-    expect(t).toEqual({ subtotal: 250000, quantity: 3, feeAmount: 30000, total: 280000 });
+    expect(t).toEqual({ subtotal: 250000, quantity: 3, feeAmount: 30000, discountAmount: 0, total: 280000 });
   });
   it("cộng phí ship khi đã có, chưa có (báo sau) thì không cộng", () => {
     const lines = [{ unitPrice: 100000, quantity: 1 }];

@@ -2,8 +2,8 @@ import { count, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { campaignInputSchema } from "../../shared/schemas";
 import type { CampaignWithCounts } from "../../shared/types";
-import { campaigns, orders, products } from "../db/schema";
-import { isImageInUse } from "../lib/db";
+import { campaignPickupPhotos, campaigns, orders, products } from "../db/schema";
+import { findCampaignPickupPhotos, isImageInUse } from "../lib/db";
 import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
@@ -15,14 +15,36 @@ export const campaignRoutes = new Hono<AppEnv>()
       db.select({ id: products.campaignId, n: count() }).from(products).groupBy(products.campaignId),
       db.select({ id: orders.campaignId, n: count() }).from(orders).groupBy(orders.campaignId),
     ]);
+    const photos = await findCampaignPickupPhotos(
+      db,
+      rows.map((r) => r.id),
+    );
     const pc = new Map(productCounts.map((r) => [r.id, r.n]));
     const oc = new Map(orderCounts.map((r) => [r.id, r.n]));
-    return c.json<CampaignWithCounts[]>(rows.map((r) => ({ ...r, productCount: pc.get(r.id) ?? 0, orderCount: oc.get(r.id) ?? 0 })));
+    return c.json<CampaignWithCounts[]>(
+      rows.map((r) => ({
+        ...r,
+        pickupPhotos: photos.get(r.id) ?? [],
+        productCount: pc.get(r.id) ?? 0,
+        orderCount: oc.get(r.id) ?? 0,
+      })),
+    );
   })
   .post("/", validate("json", campaignInputSchema), async (c) => {
-    const { copyFromCampaignId, ...input } = c.req.valid("json");
+    const { copyFromCampaignId, pickupPhotos, ...input } = c.req.valid("json");
     const db = c.var.db;
-    const row = await db.insert(campaigns).values(input).returning().get();
+    const pickupImageKey = pickupPhotos !== undefined ? (pickupPhotos[0]?.imageKey ?? null) : input.pickupImageKey;
+    const row = await db.insert(campaigns).values({ ...input, pickupImageKey }).returning().get();
+    if (pickupPhotos?.length) {
+      await db.insert(campaignPickupPhotos).values(
+        pickupPhotos.map((p, idx) => ({
+          campaignId: row.id,
+          imageKey: p.imageKey,
+          caption: p.caption ?? null,
+          sortOrder: idx,
+        })),
+      );
+    }
     if (copyFromCampaignId) {
       const source = await db.select().from(products).where(eq(products.campaignId, copyFromCampaignId));
       if (source.length) {
@@ -31,23 +53,52 @@ export const campaignRoutes = new Hono<AppEnv>()
         );
       }
     }
-    return c.json(row, 201);
+    const photos = (await findCampaignPickupPhotos(db, [row.id])).get(row.id) ?? [];
+    return c.json({ ...row, pickupPhotos: photos }, 201);
   })
   .put("/:id", validate("json", campaignInputSchema), async (c) => {
     const id = parseId(c.req.param("id"));
     const db = c.var.db;
     const current = id ? await db.select().from(campaigns).where(eq(campaigns.id, id)).get() : undefined;
     if (!current) return c.json({ error: "Không tìm thấy đợt bán" }, 404);
-    const { copyFromCampaignId: _, ...input } = c.req.valid("json");
+    const { copyFromCampaignId: _, pickupPhotos, ...input } = c.req.valid("json");
+
+    const oldPhotos = pickupPhotos !== undefined ? ((await findCampaignPickupPhotos(db, [current.id])).get(current.id) ?? []) : [];
+    const pickupImageKey = pickupPhotos !== undefined ? (pickupPhotos[0]?.imageKey ?? null) : input.pickupImageKey;
+
     const row = await db
       .update(campaigns)
-      .set({ ...input, updatedAt: Date.now() })
+      .set({ ...input, pickupImageKey, updatedAt: Date.now() })
       .where(eq(campaigns.id, current.id))
       .returning()
       .get();
-    const oldImage = current.pickupImageKey;
-    if (oldImage && oldImage !== row.pickupImageKey && !(await isImageInUse(db, oldImage))) await c.env.IMAGES.delete(oldImage);
-    return c.json(row);
+
+    if (pickupPhotos !== undefined) {
+      await db.delete(campaignPickupPhotos).where(eq(campaignPickupPhotos.campaignId, current.id));
+      if (pickupPhotos.length) {
+        await db.insert(campaignPickupPhotos).values(
+          pickupPhotos.map((p, idx) => ({
+            campaignId: current.id,
+            imageKey: p.imageKey,
+            caption: p.caption ?? null,
+            sortOrder: idx,
+          })),
+        );
+      }
+    }
+
+    const keysToCheck = new Set<string>();
+    if (current.pickupImageKey && current.pickupImageKey !== row.pickupImageKey) keysToCheck.add(current.pickupImageKey);
+    const nextPhotoKeys = new Set((pickupPhotos ?? []).map((p) => p.imageKey));
+    for (const old of oldPhotos) {
+      if (!nextPhotoKeys.has(old.imageKey)) keysToCheck.add(old.imageKey);
+    }
+    for (const key of keysToCheck) {
+      if (!(await isImageInUse(db, key))) await c.env.IMAGES.delete(key);
+    }
+
+    const photos = (await findCampaignPickupPhotos(db, [current.id])).get(current.id) ?? [];
+    return c.json({ ...row, pickupPhotos: photos });
   })
   .delete("/:id", async (c) => {
     const id = parseId(c.req.param("id"));
@@ -55,6 +106,15 @@ export const campaignRoutes = new Hono<AppEnv>()
     const db = c.var.db;
     const [{ n }] = await db.select({ n: count() }).from(orders).where(eq(orders.campaignId, id));
     if (n > 0) return c.json({ error: "Đợt đã có đơn, không xoá được. Hãy đóng nhận đơn thay vì xoá." }, 409);
+
+    const current = await db.select().from(campaigns).where(eq(campaigns.id, id)).get();
+    const oldPhotos = (await findCampaignPickupPhotos(db, [id])).get(id) ?? [];
     await db.batch([db.delete(products).where(eq(products.campaignId, id)), db.delete(campaigns).where(eq(campaigns.id, id))]);
+
+    const keys = new Set<string>(oldPhotos.map((p) => p.imageKey));
+    if (current?.pickupImageKey) keys.add(current.pickupImageKey);
+    for (const key of keys) {
+      if (!(await isImageInUse(db, key))) await c.env.IMAGES.delete(key);
+    }
     return c.json({ ok: true });
   });

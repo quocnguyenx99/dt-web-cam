@@ -1,7 +1,7 @@
 import { and, asc, count, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Hono } from "hono";
-import { FULFILLMENT_LABEL, ORDER_STATUSES, type OrderStatus } from "../../shared/constants";
+import { CONCERT_FULFILLMENTS, FULFILLMENT_LABEL, ORDER_STATUSES, type OrderStatus } from "../../shared/constants";
 import { normalizeName } from "../../shared/normalize";
 import { calcTotals } from "../../shared/pricing";
 import { createOrderSchema, orderStateSchema, splitOrderSchema, updateOrderSchema } from "../../shared/schemas";
@@ -14,6 +14,7 @@ import {
   findCampaign,
   findOrderDetail,
   findOrderSummaries,
+  getAccountCampaignUsage,
   insertOrderWithNumber,
   itemInsertValues,
 } from "../lib/db";
@@ -51,6 +52,7 @@ async function loadItemRows(db: DB, orderId: number): Promise<ItemRow[]> {
     .select({
       id: orderItems.id,
       productId: orderItems.productId,
+      productKind: orderItems.productKind,
       name: orderItems.name,
       imageKey: orderItems.imageKey,
       unitPrice: orderItems.unitPrice,
@@ -88,7 +90,7 @@ export const orderRoutes = new Hono<AppEnv>()
     }
     if (c.req.query("unpaid") === "1") conditions.push(eq(orders.paymentStatus, "unpaid"));
     const where = c.req.query("where");
-    if (where === "concert") conditions.push(eq(orders.fulfillment, "concert"));
+    if (where === "concert") conditions.push(inArray(orders.fulfillment, [...CONCERT_FULFILLMENTS]));
     if (where === "sg") conditions.push(inArray(orders.fulfillment, ["sg_pickup", "sg_ship"]));
     const q = normalizeName(c.req.query("q") ?? "").replace(/^#/, "");
     if (q) {
@@ -123,6 +125,14 @@ export const orderRoutes = new Hono<AppEnv>()
     const result = { pending: 0, preparing: 0, ready: 0, delivered: 0, cancelled: cancelled[0].n, unpaid: unpaid[0].n };
     for (const r of byStatus) result[r.status] = r.n;
     return c.json(result);
+  })
+  /** Hạn mức đã dùng của khách trong 1 đợt (để cảnh báo không chặn trên form admin). */
+  .get("/usage", async (c) => {
+    const campaignId = parseId(c.req.query("campaignId") ?? "");
+    const customerId = parseId(c.req.query("customerId") ?? "");
+    const excludeOrderId = parseId(c.req.query("excludeOrderId") ?? "") ?? undefined;
+    if (!campaignId || !customerId) return c.json({ error: "Thiếu campaignId hoặc customerId" }, 400);
+    return c.json(await getAccountCampaignUsage(c.var.db, campaignId, customerId, excludeOrderId));
   })
   .get("/:id", async (c) => {
     const id = parseId(c.req.param("id"));
@@ -165,6 +175,7 @@ export const orderRoutes = new Hono<AppEnv>()
       feeMode: input.feeMode,
       feeRate: input.feeRate,
       feeAmount: totals.feeAmount,
+      discountAmount: totals.discountAmount,
       subtotal: totals.subtotal,
       total: totals.total,
       noteInternal: input.noteInternal,
@@ -256,6 +267,7 @@ export const orderRoutes = new Hono<AppEnv>()
           feeMode: input.feeMode,
           feeRate: input.feeRate,
           feeAmount: outcome.feeAmount,
+          discountAmount: outcome.discountAmount,
           subtotal: outcome.subtotal,
           total: outcome.total,
           noteInternal: input.noteInternal,
@@ -320,6 +332,7 @@ export const orderRoutes = new Hono<AppEnv>()
       feeMode: order.feeMode,
       feeRate: order.feeRate,
       feeAmount: newTotals.feeAmount,
+      discountAmount: newTotals.discountAmount,
       subtotal: newTotals.subtotal,
       total: newTotals.total,
       createdAt: now,
@@ -334,7 +347,13 @@ export const orderRoutes = new Hono<AppEnv>()
         .where(inArray(orderItems.id, [...moveIds])),
       db
         .update(orders)
-        .set({ feeAmount: keepTotals.feeAmount, subtotal: keepTotals.subtotal, total: keepTotals.total, updatedAt: now })
+        .set({
+          feeAmount: keepTotals.feeAmount,
+          discountAmount: keepTotals.discountAmount,
+          subtotal: keepTotals.subtotal,
+          total: keepTotals.total,
+          updatedAt: now,
+        })
         .where(eq(orders.id, order.id)),
       db.insert(orderEvents).values([
         ...eventRows(order.id, c.var.actor, [{ action: "split_out", fromValue: null, toValue: `${created.code}: ${movedText}` }], now),

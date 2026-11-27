@@ -1,12 +1,10 @@
 import { Loader2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { FEE_MODE_LABEL, FEE_MODES, type FeeMode } from "@shared/constants";
-import { DEFAULT_SETTINGS, type Settings } from "@shared/schemas";
-import { BANKS } from "@shared/vietqr";
+import { DEFAULT_PURCHASE_RULES, DEFAULT_SETTINGS, type Settings } from "@shared/schemas";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input, NativeSelect, Textarea } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getActor, setActor } from "@/lib/actor";
 import { errorMessage } from "@/lib/api";
@@ -27,7 +25,7 @@ export default function SettingsPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await save.mutateAsync(form);
+      await save.mutateAsync({ ...form, feeRate: 0 });
       setActor(actor);
       toast.success("Đã lưu cài đặt");
     } catch (err) {
@@ -50,11 +48,11 @@ export default function SettingsPage() {
           <Input
             id="contact"
             type="url"
-            placeholder="https://m.me/tenpage hoặc https://zalo.me/..."
+            placeholder="https://www.threads.com/@raspberrycardinal"
             value={form.contactUrl ?? ""}
             onChange={(e) => set("contactUrl", e.target.value || null)}
           />
-          <p className="text-xs text-muted-foreground">Khách bấm nút "Nhắn tin cho shop" trên bill và trang tra cứu.</p>
+          <p className="text-xs text-muted-foreground">Khách bấm nút "Nhắn shop" trên bill và trang chủ.</p>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="contact-note">Lời nhắn khi đơn sẵn sàng</Label>
@@ -69,76 +67,27 @@ export default function SettingsPage() {
       </Card>
 
       <Card className="flex flex-col gap-4 p-4">
-        <p className="font-semibold">Phí cam mặc định</p>
-        <p className="-mt-2 text-xs text-muted-foreground">Tự điền khi tạo đơn mới, vẫn sửa được trên từng đơn. Đặt 0 nếu đã tính vào giá sản phẩm.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="fee-mode">Cách tính</Label>
-            <NativeSelect id="fee-mode" value={form.feeMode} onChange={(e) => set("feeMode", e.target.value as FeeMode)}>
-              {FEE_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {FEE_MODE_LABEL[m]}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="fee-rate">{form.feeMode === "per_item" ? "Mỗi món (đ)" : "Mỗi đơn (đ)"}</Label>
-            <Input
-              id="fee-rate"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              step={1000}
-              value={form.feeRate}
-              onChange={(e) => set("feeRate", Math.max(0, Math.floor(Number(e.target.value) || 0)))}
-            />
-          </div>
-        </div>
-      </Card>
-
-      <Card className="flex flex-col gap-4 p-4">
-        <p className="font-semibold">Chuyển khoản</p>
-        <p className="-mt-2 text-xs text-muted-foreground">Hiện trên bill kèm mã QR có sẵn số tiền và nội dung "DON + số đơn". Để trống nếu chỉ nhận tiền mặt.</p>
-        <div className="grid gap-1.5">
-          <Label htmlFor="bank">Ngân hàng</Label>
-          <NativeSelect
-            id="bank"
-            value={form.bankBin ?? ""}
-            onChange={(e) => {
-              const bank = BANKS.find((b) => b.bin === e.target.value);
-              setForm((f) => ({ ...f, bankBin: bank?.bin ?? null, bankName: bank?.name ?? null }));
-            }}
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-semibold">Rule mua hàng</p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => set("purchaseRules", DEFAULT_PURCHASE_RULES)}
           >
-            <option value="">Chưa chọn</option>
-            {BANKS.map((b) => (
-              <option key={b.bin} value={b.bin}>
-                {b.name}
-              </option>
-            ))}
-          </NativeSelect>
+            Khôi phục mặc định
+          </Button>
         </div>
+        <p className="-mt-2 text-xs text-muted-foreground">Hiển thị trên trang đặt hàng ngay phía trên danh sách sản phẩm.</p>
         <div className="grid gap-1.5">
-          <Label htmlFor="bank-account">Số tài khoản</Label>
-          <Input
-            id="bank-account"
-            inputMode="numeric"
-            autoComplete="off"
-            spellCheck={false}
-            value={form.bankAccount ?? ""}
-            onChange={(e) => set("bankAccount", e.target.value.replace(/\s/g, "") || null)}
-            maxLength={30}
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="bank-name">Tên chủ tài khoản</Label>
-          <Input
-            id="bank-name"
-            autoComplete="off"
-            placeholder="NGUYEN VAN A"
-            value={form.bankAccountName ?? ""}
-            onChange={(e) => set("bankAccountName", e.target.value.toUpperCase() || null)}
-            maxLength={80}
+          <Label htmlFor="purchase-rules">Nội dung rule</Label>
+          <Textarea
+            id="purchase-rules"
+            rows={6}
+            maxLength={2000}
+            value={form.purchaseRules ?? ""}
+            onChange={(e) => set("purchaseRules", e.target.value || null)}
+            placeholder={DEFAULT_PURCHASE_RULES}
           />
         </div>
       </Card>

@@ -8,6 +8,7 @@ import type {
   PaymentMethod,
   PaymentStatus,
   Platform,
+  ProductKind,
   StockKind,
   StockLocation,
 } from "../../shared/constants";
@@ -30,6 +31,22 @@ export const campaigns = sqliteTable("campaigns", {
   updatedAt: integer("updated_at").notNull().default(now),
 });
 
+/** Nhiều ảnh điểm nhận hàng theo đợt (thứ tự sortOrder tăng dần). */
+export const campaignPickupPhotos = sqliteTable(
+  "campaign_pickup_photos",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    imageKey: text("image_key").notNull(),
+    caption: text("caption"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: integer("created_at").notNull().default(now),
+  },
+  (t) => [index("campaign_pickup_photos_campaign_idx").on(t.campaignId, t.sortOrder)],
+);
+
 export const products = sqliteTable(
   "products",
   {
@@ -38,6 +55,7 @@ export const products = sqliteTable(
       .notNull()
       .references(() => campaigns.id),
     name: text("name").notNull(),
+    kind: text("kind").$type<ProductKind>().notNull().default("merch"),
     collection: text("collection"),
     variant: text("variant"),
     price: integer("price").notNull().default(0),
@@ -94,6 +112,7 @@ export const orders = sqliteTable(
     feeMode: text("fee_mode").$type<FeeMode>().notNull().default("per_item"),
     feeRate: integer("fee_rate").notNull().default(0),
     feeAmount: integer("fee_amount").notNull().default(0),
+    discountAmount: integer("discount_amount").notNull().default(0),
     subtotal: integer("subtotal").notNull().default(0),
     total: integer("total").notNull().default(0),
     noteInternal: text("note_internal"),
@@ -120,6 +139,7 @@ export const orderItems = sqliteTable(
       .notNull()
       .references(() => orders.id, { onDelete: "cascade" }),
     productId: integer("product_id").references(() => products.id, { onDelete: "set null" }),
+    productKind: text("product_kind").$type<ProductKind>().notNull().default("merch"),
     name: text("name").notNull(),
     imageKey: text("image_key"),
     unitPrice: integer("unit_price").notNull(),

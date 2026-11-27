@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import type { AccountPurchaseUsage } from "@shared/purchase-rules";
 import type {
   CampaignInput,
   CreateOrderInput,
@@ -45,7 +46,10 @@ export function useSaveSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: Settings) => api<Settings>("/api/settings", { method: "PUT", json: input }),
-    onSuccess: (data) => qc.setQueryData(["settings"], data),
+    onSuccess: (data) => {
+      qc.setQueryData(["settings"], data);
+      qc.invalidateQueries({ queryKey: ["public", "shop"] });
+    },
   });
 }
 
@@ -63,6 +67,7 @@ export function useSaveCampaign() {
         : api<Campaign>("/api/campaigns", { method: "POST", json: input }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["campaigns"] });
+      qc.invalidateQueries({ queryKey: ["public", "campaigns"] });
       qc.invalidateQueries({ queryKey: ["products"] });
     },
   });
@@ -72,7 +77,10 @@ export function useDeleteCampaign() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => api(`/api/campaigns/${id}`, { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["campaigns"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["campaigns"] });
+      qc.invalidateQueries({ queryKey: ["public", "campaigns"] });
+    },
   });
 }
 
@@ -95,6 +103,7 @@ export function useSaveProduct() {
         : api<Product>("/api/products", { method: "POST", json: input }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["public", "products"] });
       qc.invalidateQueries({ queryKey: ["stock"] });
     },
   });
@@ -104,7 +113,10 @@ export function useDeleteProduct() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => api(`/api/products/${id}`, { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["public", "products"] });
+    },
   });
 }
 
@@ -190,6 +202,19 @@ export function useOrder(id: number | undefined) {
     queryFn: () => api<OrderDetail>(`/api/orders/${id}`),
     enabled: !!id,
     refetchInterval: REFRESH_MS,
+  });
+}
+
+export function useAdminPurchaseUsage(campaignId: number | undefined, customerId: number | undefined, excludeOrderId?: number) {
+  const search = new URLSearchParams();
+  if (campaignId) search.set("campaignId", String(campaignId));
+  if (customerId) search.set("customerId", String(customerId));
+  if (excludeOrderId) search.set("excludeOrderId", String(excludeOrderId));
+  return useQuery({
+    queryKey: ["orders", "usage", campaignId, customerId, excludeOrderId],
+    queryFn: () => api<AccountPurchaseUsage>(`/api/orders/usage?${search}`),
+    enabled: !!campaignId && !!customerId,
+    staleTime: 10_000,
   });
 }
 

@@ -1,4 +1,5 @@
 import { ClockIcon, MapPinIcon, NavigationIcon } from "lucide-react";
+import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 import type { PublicCampaign } from "@shared/types";
 import { PublicShell } from "@/components/public/public-shell";
@@ -21,11 +22,26 @@ function osmEmbed(lat: number, lng: number): string {
 
 export default function PickupPage() {
   const [params] = useSearchParams();
-  const campaigns = usePublicCampaigns();
+  const campaigns = usePublicCampaigns({ refetchOnFocus: true });
   const wanted = Number(params.get("dot")) || undefined;
   const c = campaigns.data?.find((x) => x.id === wanted) ?? campaigns.data?.[0];
+
+  // Đảm bảo tải lại ảnh và vị trí mới nhất khi khách quay lại tab trên điện thoại
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void campaigns.refetch();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [campaigns]);
+
   const link = c ? mapsLink(c) : null;
-  const hasInfo = !!c && (link || c.pickupNote || c.pickupImageKey || c.pickupTimeNote);
+  const photos = c?.pickupPhotos?.length
+    ? c.pickupPhotos
+    : c?.pickupImageKey
+      ? [{ id: 0, campaignId: c.id, imageKey: c.pickupImageKey, caption: null, sortOrder: 0, createdAt: 0 }]
+      : [];
+  const hasInfo = !!c && (link || c.pickupNote || c.pickupTimeNote || photos.length > 0);
 
   return (
     <PublicShell title="Nơi nhận hàng tại concert">
@@ -44,8 +60,6 @@ export default function PickupPage() {
         </div>
       ) : (
         <>
-          {c.pickupImageKey && <img src={imageUrl(c.pickupImageKey)!} alt="Ảnh điểm nhận hàng" className="w-full rounded-3xl object-cover" />}
-
           {(c.pickupNote || c.pickupTimeNote) && (
             <section className="flex flex-col gap-3 rounded-3xl bg-card p-4">
               {c.pickupTimeNote && (
@@ -60,6 +74,26 @@ export default function PickupPage() {
                   {c.pickupNote}
                 </p>
               )}
+            </section>
+          )}
+
+          {photos.length > 0 && (
+            <section className="flex flex-col gap-3" aria-label="Ảnh điểm nhận hàng">
+              {photos.map((photo, idx) => {
+                const src = imageUrl(photo.imageKey);
+                if (!src) return null;
+                return (
+                  <figure key={photo.id || photo.imageKey} className="overflow-hidden rounded-3xl bg-card">
+                    <img
+                      src={src}
+                      alt={photo.caption || `Ảnh điểm nhận hàng ${idx + 1}`}
+                      loading="lazy"
+                      className="w-full object-cover"
+                    />
+                    {photo.caption && <figcaption className="px-4 py-2.5 text-sm text-muted-foreground">{photo.caption}</figcaption>}
+                  </figure>
+                );
+              })}
             </section>
           )}
 

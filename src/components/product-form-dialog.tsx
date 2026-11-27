@@ -3,16 +3,17 @@ import { CameraIcon, ImageIcon, Loader2Icon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { PRODUCT_KIND_LABEL, PRODUCT_KINDS } from "@shared/constants";
 import { type ProductInput, productInputSchema } from "@shared/schemas";
 import type { Product } from "@shared/types";
 import { ProductImage } from "@/components/order-bits";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input, NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/api";
-import { uploadProductImage } from "@/lib/image";
 import { useCurrentCampaign } from "@/lib/campaign";
+import { uploadProductImage } from "@/lib/image";
 import { useDeleteProduct, useProducts, useSaveProduct } from "@/lib/queries";
 
 interface Props {
@@ -22,7 +23,7 @@ interface Props {
   onSaved?: (product: Product) => void;
 }
 
-const empty = { name: "", price: 0, collection: null, variant: null, imageKey: null, isActive: true, soldOut: false };
+const empty = { name: "", price: 0, kind: "merch" as const, collection: null, variant: null, imageKey: null, isActive: true, soldOut: false };
 
 export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Props) {
   const save = useSaveProduct();
@@ -112,10 +113,22 @@ export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Prop
             <Input id="p-name" autoComplete="off" {...form.register("name")} aria-invalid={!!errors.name} />
             {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
           </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="p-price">Giá bán (đ) *</Label>
-            <Input id="p-price" type="number" inputMode="numeric" min={0} step={1000} {...form.register("price")} aria-invalid={!!errors.price} />
-            {errors.price && <p className="text-xs text-destructive">{errors.price.message}</p>}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="p-price">Giá bán (đ) *</Label>
+              <Input id="p-price" type="number" inputMode="numeric" min={0} step={1000} {...form.register("price")} aria-invalid={!!errors.price} />
+              {errors.price && <p className="text-xs text-destructive">{errors.price.message}</p>}
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="p-kind">Loại sản phẩm</Label>
+              <NativeSelect id="p-kind" {...form.register("kind")}>
+                {PRODUCT_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {PRODUCT_KIND_LABEL[k]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">

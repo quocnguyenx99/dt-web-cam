@@ -1,7 +1,8 @@
-import { CameraIcon, Loader2Icon, MessageCircleIcon, ShoppingBagIcon } from "lucide-react";
+import { CameraIcon, HomeIcon, Loader2Icon, MessageCircleIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
+import { isConcertFulfillment } from "@shared/constants";
 import { PublicShell } from "@/components/public/public-shell";
 import { Receipt } from "@/components/public/receipt";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,8 @@ import { errorMessage } from "@/lib/api";
 import { saveBillImage } from "@/lib/bill-image";
 import { useBill, usePublicShop } from "@/lib/public-api";
 import { cn } from "@/lib/utils";
+
+const BILL_SAVE_COPY = "Lưu ảnh bill hoặc chụp màn hình rồi gửi vào inbox shop để xác nhận đơn.";
 
 export default function BillPage() {
   const code = Number(useParams().code);
@@ -25,7 +28,7 @@ export default function BillPage() {
     setSaving(true);
     try {
       const result = await saveBillImage(receiptRef.current, `bill-${code}.png`);
-      if (result === "downloaded") toast.success("Đã lưu ảnh bill, gửi ảnh này vào inbox shop nhé");
+      if (result === "downloaded") toast.success(BILL_SAVE_COPY);
     } catch (err) {
       toast.error(`${errorMessage(err)}. Bạn chụp màn hình bill giúp shop nhé.`);
     } finally {
@@ -50,7 +53,7 @@ export default function BillPage() {
           {justPlaced && (
             <div className="text-center">
               <h1 className="font-display text-2xl font-extrabold">Đặt hàng xong rồi!</h1>
-              <p className="text-muted-foreground">Lưu ảnh bill rồi gửi vào inbox để shop xác nhận đơn.</p>
+              <p className="text-muted-foreground">{BILL_SAVE_COPY}</p>
             </div>
           )}
           {!justPlaced && bill.data.status === "pending" && !bill.data.cancelled && (
@@ -60,7 +63,7 @@ export default function BillPage() {
             <div className="rounded-2xl bg-mint px-4 py-3 text-center">
               <p className="font-display text-lg font-bold text-success">Hàng của bạn đã đủ!</p>
               <p className="text-sm">{shop?.contactNote ?? "Nhắn shop để hẹn giờ nhận hàng nhé."}</p>
-              {bill.data.fulfillment === "concert" && (
+              {isConcertFulfillment(bill.data.fulfillment) && (
                 <Link to="/nhan-hang" className="mt-1 inline-block text-sm font-semibold text-success underline underline-offset-4">
                   Xem nơi nhận hàng tại concert
                 </Link>
@@ -87,8 +90,8 @@ export default function BillPage() {
               </Button>
             )}
             <Button asChild variant="outline" className={cn(!shop?.contactUrl && "col-span-2")}>
-              <Link to="/dat-hang">
-                <ShoppingBagIcon /> Đặt thêm đơn
+              <Link to="/">
+                <HomeIcon /> Về trang chủ
               </Link>
             </Button>
           </div>
