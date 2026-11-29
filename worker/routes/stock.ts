@@ -1,18 +1,71 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { STOCK_LOCATIONS } from "../../shared/constants";
-import { stockMoveSchema, stockTransferSchema } from "../../shared/schemas";
-import type { StockReport } from "../../shared/types";
-import { orderItems, orders, products, stockMoves } from "../db/schema";
+import { restockBatchInputSchema, restockBatchUpdateSchema } from "../../shared/schemas";
+import type { RestockBatch, RestockBatchItem, StockReport } from "../../shared/types";
+import { orderItems, orders, products, restockBatches, restockItems, stockMoves } from "../db/schema";
 import { type DB, findCampaign } from "../lib/db";
 import { BusinessError } from "../lib/order-logic";
-import { computeStock, findPackableOrders } from "../lib/stock-logic";
+import { computeCombinedStock, findCombinedPackableOrders } from "../lib/stock-logic";
 import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
-async function requireProduct(db: DB, campaignId: number, productId: number) {
-  const p = await db.select({ campaignId: products.campaignId }).from(products).where(eq(products.id, productId)).get();
-  if (!p || p.campaignId !== campaignId) throw new BusinessError("Món không thuộc đợt này", 400);
+async function requireCampaignProducts(db: DB, campaignId: number, productIds: number[]) {
+  const uniqueIds = [...new Set(productIds)];
+  const found = await db
+    .select({
+      id: products.id,
+      campaignId: products.campaignId,
+      name: products.name,
+      variant: products.variant,
+      imageKey: products.imageKey,
+    })
+    .from(products)
+    .where(and(eq(products.campaignId, campaignId), inArray(products.id, uniqueIds)));
+
+  if (found.length !== uniqueIds.length) {
+    throw new BusinessError("Có món không thuộc đợt bán này", 400);
+  }
+  return new Map(found.map((p) => [p.id, p]));
+}
+
+async function loadBatchDetail(db: DB, batchId: number): Promise<RestockBatch | null> {
+  const batch = await db.select().from(restockBatches).where(eq(restockBatches.id, batchId)).get();
+  if (!batch) return null;
+
+  const itemRows = await db
+    .select({
+      id: restockItems.id,
+      productId: restockItems.productId,
+      quantity: restockItems.quantity,
+      name: products.name,
+      variant: products.variant,
+      imageKey: products.imageKey,
+    })
+    .from(restockItems)
+    .innerJoin(products, eq(products.id, restockItems.productId))
+    .where(eq(restockItems.batchId, batchId))
+    .orderBy(asc(restockItems.id));
+
+  const items: RestockBatchItem[] = itemRows.map((i) => ({
+    id: i.id,
+    productId: i.productId,
+    name: i.name,
+    variant: i.variant,
+    imageKey: i.imageKey,
+    quantity: i.quantity,
+  }));
+
+  return {
+    id: batch.id,
+    campaignId: batch.campaignId,
+    batchNumber: batch.batchNumber,
+    note: batch.note,
+    actor: batch.actor,
+    createdAt: batch.createdAt,
+    itemCount: items.length,
+    totalQuantity: items.reduce((s, i) => s + i.quantity, 0),
+    items,
+  };
 }
 
 export const stockRoutes = new Hono<AppEnv>()
@@ -22,18 +75,22 @@ export const stockRoutes = new Hono<AppEnv>()
     if (!(await findCampaign(db, campaignId))) return c.json({ error: "Không tìm thấy đợt bán" }, 404);
     const id = campaignId as number;
 
-    const [productRows, lineRows, moveRows] = await Promise.all([
+    const [productRows, orderCountRow, lineRows, batchRows, legacyMoveRows] = await Promise.all([
       db
         .select()
         .from(products)
         .where(eq(products.campaignId, id))
         .orderBy(asc(products.collection), asc(products.name), asc(products.id)),
       db
+        .select({ count: sql<number>`count(*)` })
+        .from(orders)
+        .where(and(eq(orders.campaignId, id), isNull(orders.cancelledAt)))
+        .get(),
+      db
         .select({
           orderId: orders.id,
           productId: orderItems.productId,
           quantity: orderItems.quantity,
-          fulfillment: orders.fulfillment,
           status: orders.status,
           cancelledAt: orders.cancelledAt,
           confirmedAt: orders.confirmedAt,
@@ -42,68 +99,174 @@ export const stockRoutes = new Hono<AppEnv>()
         .from(orderItems)
         .innerJoin(orders, eq(orders.id, orderItems.orderId))
         .where(eq(orders.campaignId, id)),
-      db.select().from(stockMoves).where(eq(stockMoves.campaignId, id)).orderBy(desc(stockMoves.id)),
+      db
+        .select()
+        .from(restockBatches)
+        .where(eq(restockBatches.campaignId, id))
+        .orderBy(desc(restockBatches.batchNumber), desc(restockBatches.id)),
+      db.select({ productId: stockMoves.productId, quantity: stockMoves.quantity }).from(stockMoves).where(eq(stockMoves.campaignId, id)),
     ]);
+
+    const batchIds = batchRows.map((b) => b.id);
+    const batchItemRows = batchIds.length
+      ? await db
+          .select()
+          .from(restockItems)
+          .where(inArray(restockItems.batchId, batchIds))
+          .orderBy(asc(restockItems.id))
+      : [];
+
+    const productById = new Map(productRows.map((p) => [p.id, p]));
+    const itemsByBatch = new Map<number, RestockBatchItem[]>();
+    for (const item of batchItemRows) {
+      const p = productById.get(item.productId);
+      const list = itemsByBatch.get(item.batchId) ?? [];
+      list.push({
+        id: item.id,
+        productId: item.productId,
+        name: p?.name ?? "Sản phẩm đã xoá",
+        variant: p?.variant ?? null,
+        imageKey: p?.imageKey ?? null,
+        quantity: item.quantity,
+      });
+      itemsByBatch.set(item.batchId, list);
+    }
+
+    const batches: RestockBatch[] = batchRows.map((b) => {
+      const items = itemsByBatch.get(b.id) ?? [];
+      return {
+        id: b.id,
+        campaignId: b.campaignId,
+        batchNumber: b.batchNumber,
+        note: b.note,
+        actor: b.actor,
+        createdAt: b.createdAt,
+        itemCount: items.length,
+        totalQuantity: items.reduce((s, i) => s + i.quantity, 0),
+        items,
+      };
+    });
 
     const lines = lineRows.map((l) => ({
       orderId: l.orderId,
       productId: l.productId,
       quantity: l.quantity,
-      fulfillment: l.fulfillment,
       status: l.status,
       cancelled: l.cancelledAt !== null,
       priority: l.confirmedAt ?? l.createdAt,
     }));
-    const figures = computeStock(
+
+    const restockLines = batchItemRows.map((i) => ({ productId: i.productId, quantity: i.quantity }));
+    const activeOrderCount = Number(orderCountRow?.count ?? 0);
+    const computed = computeCombinedStock(
       productRows.map((p) => p.id),
+      activeOrderCount,
       lines,
-      moveRows,
+      restockLines,
+      legacyMoveRows,
     );
+
     return c.json<StockReport>({
-      rows: productRows.map((p) => ({
-        productId: p.id,
-        name: p.name,
-        variant: p.variant,
-        collection: p.collection,
-        imageKey: p.imageKey,
-        isActive: p.isActive,
-        byLocation: figures.get(p.id)!,
-      })),
-      moves: moveRows.slice(0, 100).map(({ campaignId: _, ...m }) => m),
-      packableOrderIds: findPackableOrders(lines, moveRows),
+      summary: computed.summary,
+      rows: productRows.map((p) => {
+        const fig = computed.byProduct.get(p.id)!;
+        return {
+          productId: p.id,
+          name: p.name,
+          variant: p.variant,
+          kind: p.kind,
+          collection: p.collection,
+          imageKey: p.imageKey,
+          isActive: p.isActive,
+          soldOut: p.soldOut,
+          need: fig.need,
+          bought: fig.bought,
+          missing: fig.missing,
+          surplus: fig.surplus,
+        };
+      }),
+      batches,
+      legacyMovedTotal: computed.legacyMovedTotal,
+      packableOrderIds: findCombinedPackableOrders(lines, restockLines, legacyMoveRows),
     });
   })
-  /** Nhập hàng (hoặc bớt khi số âm) vào 1 nơi. */
-  .post("/moves", validate("json", stockMoveSchema), async (c) => {
+  /** Tạo lần nhập hàng mới (tự đánh số Lần 1, Lần 2… theo đợt). */
+  .post("/batches", validate("json", restockBatchInputSchema), async (c) => {
     const input = c.req.valid("json");
-    await requireProduct(c.var.db, input.campaignId, input.productId);
-    const row = await c.var.db
-      .insert(stockMoves)
-      .values({ ...input, kind: input.quantity > 0 ? "purchase" : "adjust", actor: c.var.actor, createdAt: Date.now() })
+    const db = c.var.db;
+    if (!(await findCampaign(db, input.campaignId))) return c.json({ error: "Không tìm thấy đợt bán" }, 404);
+    await requireCampaignProducts(
+      db,
+      input.campaignId,
+      input.items.map((i) => i.productId),
+    );
+
+    const createdAt = input.createdAt ?? Date.now();
+    const inserted = await db
+      .insert(restockBatches)
+      .values({
+        campaignId: input.campaignId,
+        batchNumber: sql`(select coalesce(max(${restockBatches.batchNumber}), 0) + 1 from ${restockBatches} where ${restockBatches.campaignId} = ${input.campaignId})`,
+        note: input.note ?? null,
+        actor: c.var.actor,
+        createdAt,
+      })
       .returning()
       .get();
-    return c.json(row, 201);
+
+    await db.insert(restockItems).values(
+      input.items.map((i) => ({
+        batchId: inserted.id,
+        productId: i.productId,
+        quantity: i.quantity,
+      })),
+    );
+
+    const detail = await loadBatchDetail(db, inserted.id);
+    return c.json(detail, 201);
   })
-  /** Chuyển hàng giữa Kho và Tại concert: 2 dòng cùng groupId. */
-  .post("/transfer", validate("json", stockTransferSchema), async (c) => {
+  /** Sửa lần nhập hàng: cập nhật ngày, ghi chú và thay thế danh sách món. */
+  .put("/batches/:id", validate("json", restockBatchUpdateSchema), async (c) => {
+    const id = parseId(c.req.param("id"));
+    if (!id) return c.json({ error: "Mã lần nhập không hợp lệ" }, 400);
     const input = c.req.valid("json");
     const db = c.var.db;
-    await requireProduct(db, input.campaignId, input.productId);
-    const to = STOCK_LOCATIONS.find((l) => l !== input.from)!;
-    const groupId = crypto.randomUUID();
-    const base = { campaignId: input.campaignId, productId: input.productId, kind: "transfer" as const, groupId, actor: c.var.actor, createdAt: Date.now() };
-    await db.insert(stockMoves).values([
-      { ...base, location: input.from, quantity: -input.quantity },
-      { ...base, location: to, quantity: input.quantity },
+
+    const existing = await db.select().from(restockBatches).where(eq(restockBatches.id, id)).get();
+    if (!existing) return c.json({ error: "Không tìm thấy lần nhập hàng" }, 404);
+
+    await requireCampaignProducts(
+      db,
+      existing.campaignId,
+      input.items.map((i) => i.productId),
+    );
+
+    const nextCreatedAt = input.createdAt ?? existing.createdAt;
+    await db.batch([
+      db
+        .update(restockBatches)
+        .set({ note: input.note ?? null, createdAt: nextCreatedAt })
+        .where(eq(restockBatches.id, id)),
+      db.delete(restockItems).where(eq(restockItems.batchId, id)),
+      db.insert(restockItems).values(
+        input.items.map((i) => ({
+          batchId: id,
+          productId: i.productId,
+          quantity: i.quantity,
+        })),
+      ),
     ]);
-    return c.json({ ok: true, groupId }, 201);
+
+    const detail = await loadBatchDetail(db, id);
+    return c.json(detail);
   })
-  /** Hoàn tác 1 lần nhập / chuyển (chuyển hàng xoá cả 2 dòng). */
-  .delete("/moves/:id", async (c) => {
+  /** Xoá lần nhập hàng (cascade xoá các dòng món trong lần nhập). */
+  .delete("/batches/:id", async (c) => {
     const id = parseId(c.req.param("id"));
+    if (!id) return c.json({ error: "Mã lần nhập không hợp lệ" }, 400);
     const db = c.var.db;
-    const row = id ? await db.select().from(stockMoves).where(eq(stockMoves.id, id)).get() : undefined;
-    if (!row) return c.json({ error: "Không tìm thấy lần nhập hàng" }, 404);
-    await db.delete(stockMoves).where(row.groupId ? eq(stockMoves.groupId, row.groupId) : eq(stockMoves.id, row.id));
+    const existing = await db.select({ id: restockBatches.id }).from(restockBatches).where(eq(restockBatches.id, id)).get();
+    if (!existing) return c.json({ error: "Không tìm thấy lần nhập hàng" }, 404);
+    await db.delete(restockBatches).where(eq(restockBatches.id, id));
     return c.json({ ok: true });
   });

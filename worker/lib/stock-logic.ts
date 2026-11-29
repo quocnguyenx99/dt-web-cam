@@ -1,5 +1,5 @@
-import { type Fulfillment, locationOf, type OrderStatus, STOCK_LOCATIONS, type StockLocation } from "../../shared/constants";
-import type { StockFigures } from "../../shared/types";
+import type { OrderStatus } from "../../shared/constants";
+import type { StockSummary } from "../../shared/types";
 
 /** Logic số lượng kho thuần (không đụng DB) để dễ test. */
 
@@ -7,90 +7,128 @@ export interface DemandLine {
   orderId: number;
   productId: number | null;
   quantity: number;
-  fulfillment: Fulfillment;
   status: OrderStatus;
   cancelled: boolean;
   /** Thứ tự ưu tiên soạn: xác nhận trước soạn trước */
   priority: number;
 }
 
-export interface MoveLine {
+export interface RestockQtyLine {
   productId: number;
-  location: StockLocation;
   quantity: number;
 }
 
-function emptyFigures(): StockFigures {
-  return { pending: 0, need: 0, bought: 0, toBuy: 0, surplus: 0, delivered: 0, remaining: 0 };
+export interface ProductStockFigures {
+  need: number;
+  bought: number;
+  missing: number;
+  surplus: number;
 }
 
-const key = (productId: number, location: StockLocation) => `${productId}:${location}`;
-
-/** Tính Cần / Đã mua / Cần mua thêm… cho từng món ở từng nơi. */
-export function computeStock(
-  productIds: number[],
-  lines: DemandLine[],
-  moves: MoveLine[],
-): Map<number, Record<StockLocation, StockFigures>> {
-  const result = new Map<number, Record<StockLocation, StockFigures>>();
-  for (const id of productIds) result.set(id, { warehouse: emptyFigures(), concert: emptyFigures() });
-
-  for (const l of lines) {
-    if (l.cancelled || l.productId === null) continue;
-    const fig = result.get(l.productId)?.[locationOf(l.fulfillment)];
-    if (!fig) continue;
-    if (l.status === "pending") fig.pending += l.quantity;
-    else {
-      fig.need += l.quantity;
-      if (l.status === "delivered") fig.delivered += l.quantity;
-    }
-  }
-  for (const m of moves) {
-    const fig = result.get(m.productId)?.[m.location];
-    if (fig) fig.bought += m.quantity;
-  }
-  for (const byLoc of result.values()) {
-    for (const loc of STOCK_LOCATIONS) {
-      const f = byLoc[loc];
-      f.toBuy = Math.max(0, f.need - f.bought);
-      f.surplus = Math.max(0, f.bought - f.need);
-      f.remaining = f.need - f.delivered;
-    }
-  }
-  return result;
+export interface CombinedStockResult {
+  summary: StockSummary;
+  byProduct: Map<number, ProductStockFigures>;
+  legacyMovedTotal: number;
 }
 
 /**
- * Gợi ý đơn "Đã tiếp nhận" nào soạn được ngay: tồn = đã mua − đã giao − đơn "Đã đủ hàng" (đã giữ hàng),
+ * Tính số liệu kho gộp toàn đợt (không tách theo nơi nhận):
+ * - Cần mua = tổng SL trong các đơn chưa huỷ
+ * - Đã mua = tổng SL từ các lần nhập hàng (+ stock_moves cũ nếu có)
+ * - Còn thiếu = max(0, cần mua − đã mua)
+ * - Dư = max(0, đã mua − cần mua)
+ */
+export function computeCombinedStock(
+  productIds: number[],
+  activeOrderCount: number,
+  lines: DemandLine[],
+  restockLines: RestockQtyLine[],
+  legacyMoveLines: RestockQtyLine[] = [],
+): CombinedStockResult {
+  const byProduct = new Map<number, ProductStockFigures>();
+  for (const id of productIds) {
+    byProduct.set(id, { need: 0, bought: 0, missing: 0, surplus: 0 });
+  }
+
+  let totalNeed = 0;
+  for (const l of lines) {
+    if (l.cancelled) continue;
+    totalNeed += l.quantity;
+    if (l.productId === null) continue;
+    const fig = byProduct.get(l.productId);
+    if (fig) fig.need += l.quantity;
+  }
+
+  for (const r of restockLines) {
+    const fig = byProduct.get(r.productId);
+    if (fig) fig.bought += r.quantity;
+  }
+
+  let legacyMovedTotal = 0;
+  for (const m of legacyMoveLines) {
+    legacyMovedTotal += m.quantity;
+    const fig = byProduct.get(m.productId);
+    if (fig) fig.bought += m.quantity;
+  }
+
+  let totalMissing = 0;
+  for (const fig of byProduct.values()) {
+    fig.missing = Math.max(0, fig.need - fig.bought);
+    fig.surplus = Math.max(0, fig.bought - fig.need);
+    totalMissing += fig.missing;
+  }
+
+  return {
+    summary: {
+      activeOrderCount,
+      totalNeed,
+      totalMissing,
+    },
+    byProduct,
+    legacyMovedTotal,
+  };
+}
+
+/**
+ * Gợi ý đơn "Đã tiếp nhận" nào soạn được ngay theo kho gộp:
+ * tồn = tổng đã mua − đơn "Đã đủ hàng" − đơn "Đã giao",
  * duyệt đơn theo thứ tự xác nhận, đơn nào mọi món đều đủ thì nhận và trừ tồn.
  */
-export function findPackableOrders(lines: DemandLine[], moves: MoveLine[]): number[] {
-  const available = new Map<string, number>();
-  const add = (k: string, n: number) => available.set(k, (available.get(k) ?? 0) + n);
+export function findCombinedPackableOrders(
+  lines: DemandLine[],
+  restockLines: RestockQtyLine[],
+  legacyMoveLines: RestockQtyLine[] = [],
+): number[] {
+  const available = new Map<number, number>();
+  const add = (productId: number, n: number) => available.set(productId, (available.get(productId) ?? 0) + n);
 
-  for (const m of moves) add(key(m.productId, m.location), m.quantity);
+  for (const r of restockLines) add(r.productId, r.quantity);
+  for (const m of legacyMoveLines) add(m.productId, m.quantity);
+
   for (const l of lines) {
     if (l.cancelled || l.productId === null) continue;
-    if (l.status === "delivered" || l.status === "ready") add(key(l.productId, locationOf(l.fulfillment)), -l.quantity);
+    if (l.status === "delivered" || l.status === "ready") add(l.productId, -l.quantity);
   }
 
   const byOrder = new Map<number, DemandLine[]>();
   for (const l of lines) {
     if (l.cancelled || l.status !== "preparing") continue;
-    byOrder.set(l.orderId, [...(byOrder.get(l.orderId) ?? []), l]);
+    const list = byOrder.get(l.orderId) ?? [];
+    list.push(l);
+    byOrder.set(l.orderId, list);
   }
+
   const queue = [...byOrder.entries()].sort(([a, la], [b, lb]) => la[0].priority - lb[0].priority || a - b);
 
   const packable: number[] = [];
   for (const [orderId, orderLines] of queue) {
-    const need = new Map<string, number>();
+    const need = new Map<number, number>();
     for (const l of orderLines) {
       if (l.productId === null) continue;
-      const k = key(l.productId, locationOf(l.fulfillment));
-      need.set(k, (need.get(k) ?? 0) + l.quantity);
+      need.set(l.productId, (need.get(l.productId) ?? 0) + l.quantity);
     }
-    if ([...need].every(([k, n]) => (available.get(k) ?? 0) >= n)) {
-      for (const [k, n] of need) add(k, -n);
+    if ([...need].every(([productId, n]) => (available.get(productId) ?? 0) >= n)) {
+      for (const [productId, n] of need) add(productId, -n);
       packable.push(orderId);
     }
   }

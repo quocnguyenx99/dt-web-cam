@@ -7,9 +7,9 @@ import type {
   CustomerInput,
   OrderStateInput,
   ProductInput,
+  RestockBatchInput,
+  RestockBatchUpdateInput,
   Settings,
-  StockMoveInput,
-  StockTransferInput,
   UpdateOrderInput,
 } from "@shared/schemas";
 import type {
@@ -20,6 +20,7 @@ import type {
   OrderDetail,
   OrderSummary,
   Product,
+  RestockBatch,
   Stats,
   StockReport,
   UpdateOrderResult,
@@ -309,7 +310,7 @@ export function useStats(params: { campaignId?: number; where?: StatsWhere }) {
   });
 }
 
-// ---------- Stock ----------
+// ---------- Stock / Kho ----------
 export function useStock(campaignId: number | undefined) {
   return useQuery({
     queryKey: ["stock", campaignId],
@@ -325,26 +326,27 @@ function useInvalidateStock() {
   return () => qc.invalidateQueries({ queryKey: ["stock"] });
 }
 
-export function useAddStockMove() {
+export function useCreateRestockBatch() {
   const onSuccess = useInvalidateStock();
   return useMutation({
-    mutationFn: (input: StockMoveInput) => api<{ id: number }>("/api/stock/moves", { method: "POST", json: input }),
+    mutationFn: (input: RestockBatchInput) => api<RestockBatch>("/api/stock/batches", { method: "POST", json: input }),
     onSuccess,
   });
 }
 
-export function useTransferStock() {
+export function useUpdateRestockBatch() {
   const onSuccess = useInvalidateStock();
   return useMutation({
-    mutationFn: (input: StockTransferInput) => api<{ groupId: string }>("/api/stock/transfer", { method: "POST", json: input }),
+    mutationFn: ({ id, input }: { id: number; input: RestockBatchUpdateInput }) =>
+      api<RestockBatch>(`/api/stock/batches/${id}`, { method: "PUT", json: input }),
     onSuccess,
   });
 }
 
-export function useDeleteStockMove() {
+export function useDeleteRestockBatch() {
   const onSuccess = useInvalidateStock();
   return useMutation({
-    mutationFn: (id: number) => api(`/api/stock/moves/${id}`, { method: "DELETE" }),
+    mutationFn: (id: number) => api<{ ok: boolean }>(`/api/stock/batches/${id}`, { method: "DELETE" }),
     onSuccess,
   });
 }

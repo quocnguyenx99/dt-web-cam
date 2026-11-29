@@ -171,7 +171,7 @@ export const settings = sqliteTable("settings", {
   value: text("value").notNull(),
 });
 
-/** Nhập hàng theo nơi để. Chuyển hàng giữa 2 nơi = 2 dòng cùng groupId. Xoá dòng = hoàn tác. */
+/** Nhập hàng theo nơi để (legacy). Giữ nguyên bảng để không mất dữ liệu cũ. */
 export const stockMoves = sqliteTable(
   "stock_moves",
   {
@@ -191,4 +191,39 @@ export const stockMoves = sqliteTable(
     createdAt: integer("created_at").notNull().default(now),
   },
   (t) => [index("stock_moves_campaign_idx").on(t.campaignId, t.productId)],
+);
+
+/** Lần nhập hàng (Lần 1, Lần 2…) theo từng đợt bán. */
+export const restockBatches = sqliteTable(
+  "restock_batches",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => campaigns.id),
+    batchNumber: integer("batch_number").notNull(),
+    note: text("note"),
+    actor: text("actor"),
+    createdAt: integer("created_at").notNull().default(now),
+  },
+  (t) => [index("restock_batches_campaign_idx").on(t.campaignId, t.batchNumber)],
+);
+
+/** Từng món + số lượng trong một lần nhập hàng. */
+export const restockItems = sqliteTable(
+  "restock_items",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    batchId: integer("batch_id")
+      .notNull()
+      .references(() => restockBatches.id, { onDelete: "cascade" }),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    quantity: integer("quantity").notNull(),
+  },
+  (t) => [
+    index("restock_items_batch_idx").on(t.batchId),
+    index("restock_items_product_idx").on(t.productId),
+  ],
 );

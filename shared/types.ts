@@ -7,8 +7,6 @@ import type {
   PaymentStatus,
   Platform,
   ProductKind,
-  StockKind,
-  StockLocation,
 } from "./constants";
 
 export interface CampaignPickupPhoto {
@@ -215,49 +213,62 @@ export interface PublicPurchaseUsage {
   remainingValue: number;
 }
 
-export interface StockMove {
-  id: number;
-  productId: number;
-  location: StockLocation;
-  quantity: number;
-  kind: StockKind;
-  groupId: string | null;
-  note: string | null;
-  actor: string | null;
-  createdAt: number;
-}
-
-/** Số liệu 1 món tại 1 nơi. */
-export interface StockFigures {
-  /** SL trong đơn chờ xác nhận (chưa tính vào cần) */
-  pending: number;
-  /** SL trong đơn đã xác nhận, chưa huỷ (gồm đã giao) */
-  need: number;
-  /** Tổng đã nhập về nơi này */
-  bought: number;
-  /** Cần mua thêm = max(0, cần − đã mua) */
-  toBuy: number;
-  /** Dư = max(0, đã mua − cần) */
-  surplus: number;
-  delivered: number;
-  /** Còn phải trả = cần − đã giao */
-  remaining: number;
-}
-
 export interface StockRow {
   productId: number;
   name: string;
   variant: string | null;
+  kind: ProductKind;
   collection: string | null;
   imageKey: string | null;
   isActive: boolean;
-  byLocation: Record<StockLocation, StockFigures>;
+  soldOut: boolean;
+  /** Tổng SL trong tất cả đơn chưa huỷ của đợt */
+  need: number;
+  /** Tổng SL đã nhập qua các lần nhập hàng (+ stock_moves cũ nếu có) */
+  bought: number;
+  /** Còn thiếu = max(0, need - bought) */
+  missing: number;
+  /** Dư = max(0, bought - need) */
+  surplus: number;
+}
+
+export interface RestockBatchItem {
+  id: number;
+  productId: number;
+  name: string;
+  variant: string | null;
+  imageKey: string | null;
+  quantity: number;
+}
+
+export interface RestockBatch {
+  id: number;
+  campaignId: number;
+  batchNumber: number;
+  note: string | null;
+  actor: string | null;
+  createdAt: number;
+  itemCount: number;
+  totalQuantity: number;
+  items: RestockBatchItem[];
+}
+
+export interface StockSummary {
+  /** Tổng số đơn đang hoạt động (chưa huỷ) trong đợt */
+  activeOrderCount: number;
+  /** Tổng món cần mua (tổng SL trong đơn chưa huỷ) */
+  totalNeed: number;
+  /** Tổng còn thiếu = sum(max(0, need - bought)) */
+  totalMissing: number;
 }
 
 export interface StockReport {
+  summary: StockSummary;
   rows: StockRow[];
-  moves: StockMove[];
-  /** Đơn đã tiếp nhận mà hàng tại nơi đó đủ để soạn (theo thứ tự xác nhận) */
+  batches: RestockBatch[];
+  /** Tổng SL từ bảng stock_moves cũ (nếu có) */
+  legacyMovedTotal: number;
+  /** Đơn đã tiếp nhận mà hàng trong kho đủ để soạn (theo thứ tự xác nhận) */
   packableOrderIds: number[];
 }
 

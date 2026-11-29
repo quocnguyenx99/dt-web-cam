@@ -122,10 +122,16 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
     return m;
   }, [cart]);
 
-  function addProduct(p: Product) {
+  function setProductQty(p: Product, nextQty: number) {
     setCart((prev) => {
       const idx = prev.findIndex((l) => l.productId === p.id);
-      if (idx >= 0) return prev.map((l, i) => (i === idx ? { ...l, quantity: l.quantity + 1 } : l));
+      if (nextQty <= 0) {
+        if (idx < 0) return prev;
+        return prev.filter((l) => l.productId !== p.id);
+      }
+      if (idx >= 0) {
+        return prev.map((l, i) => (i === idx ? { ...l, quantity: nextQty } : l));
+      }
       const name = p.variant ? `${p.name} – ${p.variant}` : p.name;
       return [
         ...prev,
@@ -136,7 +142,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
           name,
           imageKey: p.imageKey,
           unitPrice: p.price,
-          quantity: 1,
+          quantity: nextQty,
         },
       ];
     });
@@ -281,14 +287,14 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                 ))}
               </Card>
             ) : (
-              <p className="rounded-xl border border-dashed p-4 text-center text-sm font-medium text-muted-foreground">Chạm vào sản phẩm bên dưới để thêm vào đơn</p>
+              <p className="rounded-xl border border-dashed p-4 text-center text-sm font-medium text-muted-foreground">Chọn phân loại và số lượng sản phẩm bên dưới</p>
             )}
           </section>
 
           {/* 3. Chọn sản phẩm */}
           <section className="flex flex-col gap-3">
             <h2 className="text-base font-extrabold text-foreground">3. Chọn sản phẩm</h2>
-            {campaignId && <ProductPicker campaignId={campaignId} quantities={quantities} onAdd={addProduct} />}
+            {campaignId && <ProductPicker campaignId={campaignId} quantities={quantities} onSetQty={setProductQty} />}
           </section>
 
           {/* 4. Nhận hàng */}

@@ -1,8 +1,10 @@
-import { ArrowRightLeftIcon, HistoryIcon, MinusIcon, PlusIcon, Undo2Icon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { format } from "date-fns";
+import { ChevronDownIcon, ChevronUpIcon, Loader2Icon, PackagePlusIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { LOCATION_LABEL, STOCK_LOCATIONS, type StockLocation } from "@shared/constants";
-import type { StockMove, StockRow } from "@shared/types";
+import type { ProductKind } from "@shared/constants";
+import { normalizeName } from "@shared/normalize";
+import type { RestockBatch, StockRow } from "@shared/types";
 import { ProductImage } from "@/components/order-bits";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,277 +12,551 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { type PickableProduct, VariantProductPicker } from "@/components/variant-product-picker";
 import { errorMessage } from "@/lib/api";
 import { useCurrentCampaign } from "@/lib/campaign";
-import { formatTime } from "@/lib/format";
-import { useAddStockMove, useDeleteStockMove, useStock, useTransferStock } from "@/lib/queries";
+import { formatDate, formatVariantChip } from "@/lib/format";
+import { useCreateRestockBatch, useDeleteRestockBatch, useStock, useUpdateRestockBatch } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-const LOCATION_HINT: Record<StockLocation, string> = {
-  warehouse: "Hàng để ở khách sạn, dùng cho đơn SG (tự lấy và ship).",
-  concert: "Hàng mang tới concert, dùng cho đơn nhận tại concert trong ngày.",
-};
+const KIND_RANK: Record<ProductKind, number> = { pack: 0, box: 1, merch: 2 };
 
-const productLabel = (r: Pick<StockRow, "name" | "variant">) => (r.variant ? `${r.name} (${r.variant})` : r.name);
+interface StockGroup {
+  name: string;
+  imageKey: string | null;
+  kind: ProductKind;
+  variants: StockRow[];
+  totalNeed: number;
+  totalBought: number;
+  totalMissing: number;
+}
+
+function toDateInputValue(ms: number): string {
+  return format(new Date(ms), "yyyy-MM-dd");
+}
+
+function fromDateInputValue(dateStr: string, baseMs: number): number {
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return baseMs;
+  const d = new Date(baseMs);
+  d.setFullYear(parts[0], parts[1] - 1, parts[2]);
+  return d.getTime();
+}
 
 export default function StockPage() {
   const { campaign } = useCurrentCampaign();
   const stock = useStock(campaign?.id);
-  const [location, setLocation] = useState<StockLocation>("warehouse");
-  const [onlyToBuy, setOnlyToBuy] = useState(false);
-  const [editing, setEditing] = useState<StockRow | null>(null);
-  const add = useAddStockMove();
-  const remove = useDeleteStockMove();
+  const deleteBatch = useDeleteRestockBatch();
+
+  const [search, setSearch] = useState("");
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [dialogState, setDialogState] = useState<{ open: boolean; batch: RestockBatch | null }>({ open: false, batch: null });
+  const [expandedBatchIds, setExpandedBatchIds] = useState<Set<number>>(() => new Set());
 
   const rows = stock.data?.rows ?? [];
-  const toBuyByLoc = useMemo(() => {
-    const sum = { warehouse: 0, concert: 0 };
-    for (const r of rows) for (const l of STOCK_LOCATIONS) sum[l] += r.byLocation[l].toBuy;
-    return sum;
-  }, [rows]);
-  const shown = rows.filter((r) => {
-    const f = r.byLocation[location];
-    if (onlyToBuy) return f.toBuy > 0;
-    return r.isActive || f.need > 0 || f.bought !== 0 || f.pending > 0;
-  });
-  const nameOf = useMemo(() => new Map(rows.map((r) => [r.productId, productLabel(r)])), [rows]);
+  const batches = stock.data?.batches ?? [];
+  const summary = stock.data?.summary ?? { activeOrderCount: 0, totalNeed: 0, totalMissing: 0 };
+  const legacyMovedTotal = stock.data?.legacyMovedTotal ?? 0;
 
-  async function quickAdd(row: StockRow, quantity: number) {
-    if (!campaign) return;
-    try {
-      const move = await add.mutateAsync({ campaignId: campaign.id, productId: row.productId, location, quantity });
-      toast.success(`${LOCATION_LABEL[location]}: +${quantity} ${productLabel(row)}`, {
-        action: { label: "Hoàn tác", onClick: () => remove.mutateAsync(move.id).catch((e) => toast.error(errorMessage(e))) },
+  const pickerProducts = useMemo<PickableProduct[]>(() => {
+    const inBatch = new Set<number>();
+    for (const i of dialogState.batch?.items ?? []) inBatch.add(i.productId);
+    return rows
+      .filter((r) => r.isActive || r.need > 0 || r.bought !== 0 || inBatch.has(r.productId))
+      .map((r) => ({
+        id: r.productId,
+        name: r.name,
+        kind: r.kind,
+        collection: r.collection,
+        variant: r.variant,
+        imageKey: r.imageKey,
+        isActive: r.isActive,
+        soldOut: r.soldOut,
+      }));
+  }, [rows, dialogState.batch]);
+
+  const groups = useMemo<StockGroup[]>(() => {
+    const q = normalizeName(search);
+    const filtered = rows.filter((r) => {
+      if (onlyMissing && r.missing <= 0) return false;
+      if (!onlyMissing && !r.isActive && r.need === 0 && r.bought === 0) return false;
+      if (!q) return true;
+      return normalizeName(`${r.name} ${r.variant ?? ""} ${r.collection ?? ""}`).includes(q);
+    });
+
+    const map = new Map<string, StockRow[]>();
+    for (const r of filtered) {
+      const list = map.get(r.name) ?? [];
+      list.push(r);
+      map.set(r.name, list);
+    }
+
+    return [...map.entries()]
+      .map(([name, variants]) => ({
+        name,
+        imageKey: variants.find((v) => v.imageKey)?.imageKey ?? null,
+        kind: variants[0].kind,
+        variants,
+        totalNeed: variants.reduce((s, v) => s + v.need, 0),
+        totalBought: variants.reduce((s, v) => s + v.bought, 0),
+        totalMissing: variants.reduce((s, v) => s + v.missing, 0),
+      }))
+      .sort((a, b) => {
+        const aHasMissing = a.totalMissing > 0 ? 0 : 1;
+        const bHasMissing = b.totalMissing > 0 ? 0 : 1;
+        if (aHasMissing !== bHasMissing) return aHasMissing - bHasMissing;
+        const aActive = a.totalNeed > 0 || a.totalBought > 0 ? 0 : 1;
+        const bActive = b.totalNeed > 0 || b.totalBought > 0 ? 0 : 1;
+        if (aActive !== bActive) return aActive - bActive;
+        return (KIND_RANK[a.kind] ?? 2) - (KIND_RANK[b.kind] ?? 2);
       });
+  }, [rows, search, onlyMissing]);
+
+  const nextBatchNumber = useMemo(
+    () => batches.reduce((max, b) => Math.max(max, b.batchNumber), 0) + 1,
+    [batches],
+  );
+
+  function toggleBatch(id: number) {
+    setExpandedBatchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleDeleteBatch(batch: RestockBatch) {
+    if (!confirm(`Xoá Lần ${batch.batchNumber} (${batch.totalQuantity} món)? Số lượng đã mua sẽ được cập nhật lại.`)) return;
+    try {
+      await deleteBatch.mutateAsync(batch.id);
+      toast.success(`Đã xoá Lần ${batch.batchNumber}`);
     } catch (err) {
       toast.error(errorMessage(err));
     }
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold">Số lượng</h1>
-        <p className="text-sm text-muted-foreground">{campaign?.name}</p>
-      </div>
-
-      <Tabs value={location} onValueChange={(v) => setLocation(v as StockLocation)}>
-        <TabsList>
-          {STOCK_LOCATIONS.map((l) => (
-            <TabsTrigger key={l} value={l}>
-              {LOCATION_LABEL[l]}
-              {toBuyByLoc[l] > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-white">{toBuyByLoc[l]}</span>}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-pink px-4 py-3">
+    <div className="flex flex-col gap-5 pb-8">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-sm text-accent-foreground">Cần mua thêm cho {location === "warehouse" ? "đơn SG" : "đơn concert"}</p>
-          <p className="font-display text-3xl leading-none font-extrabold text-primary tabular-nums">{toBuyByLoc[location]} món</p>
+          <h1 className="text-xl font-extrabold text-[#111111]">Kho</h1>
+          <p className="text-sm font-medium text-muted-foreground">{campaign?.name}</p>
         </div>
-        <label className="flex items-center gap-2 text-sm font-semibold">
-          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={onlyToBuy} onChange={(e) => setOnlyToBuy(e.target.checked)} />
-          Chỉ món cần mua
-        </label>
+        <Button onClick={() => setDialogState({ open: true, batch: null })} disabled={!campaign}>
+          <PlusIcon /> Nhập lần mới
+        </Button>
       </div>
-      <p className="-mt-2 text-xs text-muted-foreground">{LOCATION_HINT[location]} Chỉ tính đơn đã xác nhận, đơn chờ xác nhận hiện riêng.</p>
 
-      {stock.isPending || !campaign ? (
-        <Skeleton className="h-60" />
-      ) : !shown.length ? (
-        <p className="py-10 text-center text-muted-foreground">{onlyToBuy ? "Không còn món nào cần mua thêm" : "Đợt này chưa có món nào"}</p>
-      ) : (
-        <div className={cn("flex flex-col gap-2 transition-opacity", stock.isPlaceholderData && "opacity-60")}>
-          {shown.map((r) => {
-            const f = r.byLocation[location];
-            return (
-              <Card key={r.productId} className={cn("flex flex-col gap-3 p-3", f.toBuy > 0 && "border-2 border-primary/40")}>
-                <div className="flex items-center gap-3">
-                  <ProductImage imageKey={r.imageKey} name={r.name} className="size-12 shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{r.name}</p>
-                    {r.variant && <p className="truncate text-xs text-muted-foreground">{r.variant}</p>}
-                  </div>
-                  <div className="text-right">
-                    {f.toBuy > 0 ? (
-                      <>
-                        <p className="font-display text-2xl leading-none font-extrabold text-primary tabular-nums">{f.toBuy}</p>
-                        <p className="text-[11px] font-semibold text-primary">cần mua thêm</p>
-                      </>
-                    ) : (
-                      <p className="rounded-full bg-mint px-2 py-0.5 text-xs font-semibold text-success">{f.surplus > 0 ? `Dư ${f.surplus}` : "Đủ"}</p>
-                    )}
-                  </div>
-                </div>
-                <dl className="grid grid-cols-4 gap-1 rounded-xl bg-muted/60 p-2 text-center">
-                  <Figure label="Cần" value={f.need} />
-                  <Figure label="Đã mua" value={f.bought} />
-                  <Figure label={location === "concert" ? "Còn phải trả" : "Chưa giao"} value={f.remaining} />
-                  <Figure label="Chờ XN" value={f.pending} muted />
-                </dl>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => quickAdd(r, 1)} disabled={add.isPending}>
-                    <PlusIcon /> 1
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => quickAdd(r, 5)} disabled={add.isPending}>
-                    <PlusIcon /> 5
-                  </Button>
-                  {f.toBuy > 1 && (
-                    <Button size="sm" variant="outline" onClick={() => quickAdd(r, f.toBuy)} disabled={add.isPending}>
-                      <PlusIcon /> {f.toBuy} (đủ)
-                    </Button>
-                  )}
-                  <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setEditing(r)}>
-                    Khác…
-                  </Button>
-                </div>
-              </Card>
-            );
-          })}
+      {/* 3 big summary tiles */}
+      <section aria-label="Tổng quan kho" className="grid grid-cols-3 gap-2">
+        <SummaryTile label="Tổng số đơn" value={summary.activeOrderCount} tone="neutral" />
+        <SummaryTile label="Tổng món cần mua" value={summary.totalNeed} tone="neutral" />
+        <SummaryTile label="Còn thiếu" value={summary.totalMissing} tone={summary.totalMissing > 0 ? "missing" : "done"} />
+      </section>
+
+      {/* Lần nhập hàng */}
+      <section className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold text-[#111111]">Lần nhập hàng ({batches.length})</h2>
+          {legacyMovedTotal > 0 && (
+            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-[#92400e]">
+              Nhập trước đây: {legacyMovedTotal}
+            </span>
+          )}
         </div>
-      )}
 
-      {!!stock.data?.moves.length && (
-        <MoveHistory moves={stock.data.moves} nameOf={nameOf} onUndo={(id) => remove.mutateAsync(id).then(() => toast("Đã hoàn tác"), (e) => toast.error(errorMessage(e)))} />
-      )}
-
-      {campaign && <StockDialog campaignId={campaign.id} row={editing} location={location} onClose={() => setEditing(null)} />}
-    </div>
-  );
-}
-
-function Figure({ label, value, muted }: { label: string; value: number; muted?: boolean }) {
-  return (
-    <div>
-      <dd className={cn("font-display text-lg leading-tight font-bold tabular-nums", muted && "text-muted-foreground")}>{value}</dd>
-      <dt className="text-[11px] leading-tight text-muted-foreground">{label}</dt>
-    </div>
-  );
-}
-
-function MoveHistory({ moves, nameOf, onUndo }: { moves: StockMove[]; nameOf: Map<number, string>; onUndo: (id: number) => void }) {
-  const [open, setOpen] = useState(false);
-  // Chuyển hàng = 2 dòng cùng groupId, chỉ hiện 1 dòng
-  const list = moves.filter((m, i) => !m.groupId || moves.findIndex((x) => x.groupId === m.groupId) === i);
-  return (
-    <section className="flex flex-col gap-2">
-      <button type="button" onClick={() => setOpen(!open)} className="flex w-fit items-center gap-2 text-sm font-semibold text-muted-foreground">
-        <HistoryIcon className="size-4" /> Lịch sử nhập hàng ({list.length})
-      </button>
-      {open && (
-        <Card className="divide-y">
-          {list.map((m) => (
-            <div key={m.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-              <div className="min-w-0 flex-1">
-                <p className="truncate">
-                  {m.kind === "transfer" ? (
-                    <>
-                      Chuyển {Math.abs(m.quantity)} {nameOf.get(m.productId)}: {LOCATION_LABEL[m.quantity < 0 ? m.location : otherLocation(m.location)]} sang{" "}
-                      {LOCATION_LABEL[m.quantity < 0 ? otherLocation(m.location) : m.location]}
-                    </>
-                  ) : (
-                    <>
-                      {m.quantity > 0 ? "+" : ""}
-                      {m.quantity} {nameOf.get(m.productId)} ({LOCATION_LABEL[m.location]})
-                    </>
-                  )}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {formatTime(m.createdAt)}
-                  {m.actor ? `, ${m.actor}` : ""}
-                  {m.note ? `, ${m.note}` : ""}
-                </p>
-              </div>
-              <Button size="sm" variant="ghost" onClick={() => onUndo(m.id)} aria-label="Hoàn tác lần nhập này">
-                <Undo2Icon />
-              </Button>
+        {stock.isPending || !campaign ? (
+          <Skeleton className="h-20 rounded-2xl" />
+        ) : !batches.length ? (
+          <Card className="flex items-center justify-between gap-3 border-dashed bg-card/70 p-3.5">
+            <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+              <PackagePlusIcon className="size-5 shrink-0 text-primary" />
+              <span>Chưa có lần nhập hàng nào.</span>
             </div>
-          ))}
-        </Card>
+            <Button size="sm" variant="outline" onClick={() => setDialogState({ open: true, batch: null })}>
+              <PlusIcon /> Nhập lần 1
+            </Button>
+          </Card>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {batches.map((batch) => {
+              const expanded = expandedBatchIds.has(batch.id);
+              return (
+                <Card key={batch.id} className="overflow-hidden">
+                  <div className="flex items-center gap-2 p-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleBatch(batch.id)}
+                      aria-expanded={expanded}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-pink text-[#111111]">
+                        {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-extrabold text-[#111111]">
+                          Lần {batch.batchNumber} · {formatDate(batch.createdAt)} · {batch.itemCount} món · {batch.totalQuantity} SL
+                        </p>
+                        {batch.note && <p className="truncate text-xs font-medium text-muted-foreground">{batch.note}</p>}
+                      </div>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={`Sửa Lần ${batch.batchNumber}`}
+                        onClick={() => setDialogState({ open: true, batch })}
+                      >
+                        <PencilIcon className="size-4" />
+                      </Button>
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={`Xoá Lần ${batch.batchNumber}`}
+                        className="text-[#b91c1c] hover:bg-red-50 hover:text-[#b91c1c]"
+                        disabled={deleteBatch.isPending}
+                        onClick={() => handleDeleteBatch(batch)}
+                      >
+                        <Trash2Icon className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  {expanded && (
+                    <ul className="divide-y border-t bg-muted/30 px-3 py-1">
+                      {batch.items.map((item) => (
+                        <li key={item.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                          <span className="min-w-0 flex-1 font-semibold text-[#111111]">
+                            {item.name}
+                            {item.variant ? (
+                              <span className="ml-1.5 font-medium text-muted-foreground">{formatVariantChip(item.variant)}</span>
+                            ) : null}
+                          </span>
+                          <span className="shrink-0 font-display text-sm font-extrabold text-[#111111] tabular-nums">× {item.quantity}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Bảng / danh sách sản phẩm gộp theo tên */}
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold text-[#111111]">Số lượng theo sản phẩm</h2>
+          <label className="flex cursor-pointer items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-bold text-[#111111]">
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--primary)]"
+              checked={onlyMissing}
+              onChange={(e) => setOnlyMissing(e.target.checked)}
+            />
+            Chỉ xem món còn thiếu
+          </label>
+        </div>
+
+        <div className="relative">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm tên sản phẩm hoặc phân loại…"
+            aria-label="Tìm sản phẩm trong kho"
+            className="pl-10 font-medium text-[#111111]"
+          />
+        </div>
+
+        {stock.isPending || !campaign ? (
+          <div className="flex flex-col gap-2.5">
+            <Skeleton className="h-28 rounded-2xl" />
+            <Skeleton className="h-28 rounded-2xl" />
+          </div>
+        ) : !groups.length ? (
+          <p className="py-10 text-center text-sm font-medium text-muted-foreground">
+            {onlyMissing ? "Không còn món nào thiếu hàng" : "Không có sản phẩm phù hợp"}
+          </p>
+        ) : (
+          <div className={cn("flex flex-col gap-2.5 transition-opacity", stock.isPlaceholderData && "opacity-60")}>
+            {groups.map((group) => (
+              <ProductStockCard key={group.name} group={group} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {campaign && (
+        <RestockBatchDialog
+          open={dialogState.open}
+          batch={dialogState.batch}
+          nextBatchNumber={nextBatchNumber}
+          campaignId={campaign.id}
+          products={pickerProducts}
+          onClose={() => setDialogState({ open: false, batch: null })}
+        />
       )}
-    </section>
+    </div>
   );
 }
 
-const otherLocation = (l: StockLocation): StockLocation => (l === "warehouse" ? "concert" : "warehouse");
+function SummaryTile({ label, value, tone }: { label: string; value: number; tone: "neutral" | "missing" | "done" }) {
+  return (
+    <Card
+      className={cn(
+        "flex flex-col justify-between gap-1 p-3",
+        tone === "missing" && "border-red-300 bg-red-50/70",
+        tone === "done" && "border-green-300 bg-green-50/70",
+      )}
+    >
+      <p className="text-[11px] leading-tight font-bold text-[#111111] sm:text-xs">{label}</p>
+      <p
+        className={cn(
+          "font-display text-2xl leading-none font-extrabold tabular-nums sm:text-3xl",
+          tone === "missing" ? "text-[#b91c1c]" : tone === "done" ? "text-[#166534]" : "text-[#111111]",
+        )}
+      >
+        {value}
+      </p>
+    </Card>
+  );
+}
 
-type Mode = "add" | "remove" | "transfer";
+function ProductStockCard({ group }: { group: StockGroup }) {
+  const multi = group.variants.length > 1;
+  return (
+    <Card className={cn("overflow-hidden", group.totalMissing > 0 && "border-red-300")}>
+      <div className="flex items-center gap-2.5 border-b bg-muted/25 px-3 py-2.5">
+        <ProductImage imageKey={group.imageKey} name={group.name} className="size-9 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm leading-snug font-extrabold text-[#111111]">{group.name}</h3>
+        </div>
+        {multi && (
+          <div className="shrink-0 text-right text-xs font-bold tabular-nums">
+            <span className="text-[#111111]">Cần {group.totalNeed}</span>
+            <span className="mx-1 text-muted-foreground">·</span>
+            <span className={group.totalMissing > 0 ? "text-[#b91c1c]" : "text-[#166534]"}>
+              {group.totalMissing > 0 ? `Thiếu ${group.totalMissing}` : "Đủ"}
+            </span>
+          </div>
+        )}
+      </div>
 
-function StockDialog({ campaignId, row, location, onClose }: { campaignId: number; row: StockRow | null; location: StockLocation; onClose: () => void }) {
-  const [mode, setMode] = useState<Mode>("add");
-  const [qty, setQty] = useState(1);
+      <div className="divide-y">
+        {group.variants.map((r) => (
+          <VariantStockRow key={r.productId} row={r} showVariantLabel={multi || !!r.variant} />
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function VariantStockRow({ row, showVariantLabel }: { row: StockRow; showVariantLabel: boolean }) {
+  const isMissing = row.missing > 0;
+  const isSurplus = row.surplus > 0;
+  const isFulfilled = !isMissing && !isSurplus && (row.need > 0 || row.bought > 0);
+  const variantText = row.variant ? formatVariantChip(row.variant) : "Mặc định";
+
+  return (
+    <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        {showVariantLabel && <p className="truncate text-xs font-bold text-[#111111]">{variantText}</p>}
+        <div className={cn("flex flex-wrap items-center gap-1.5", showVariantLabel && "mt-1")}>
+          {isMissing ? (
+            <span className="inline-flex rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-[#b91c1c]">
+              Thiếu {row.missing}
+            </span>
+          ) : isSurplus ? (
+            <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-[#92400e]">
+              Dư {row.surplus}
+            </span>
+          ) : isFulfilled ? (
+            <span className="inline-flex rounded-full border border-green-300 bg-green-50 px-2 py-0.5 text-[11px] font-bold text-[#166534]">
+              Đủ hàng
+            </span>
+          ) : (
+            <span className="inline-flex rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-semibold text-[#111111]">
+              Chưa có đơn
+            </span>
+          )}
+        </div>
+      </div>
+
+      <dl className="grid shrink-0 grid-cols-3 gap-2.5 text-center sm:gap-4">
+        <MetricCell label="Cần mua" value={row.need} />
+        <MetricCell label="Đã mua" value={row.bought} />
+        <MetricCell
+          label="Còn thiếu"
+          value={row.missing}
+          valueClassName={isMissing ? "text-[#b91c1c]" : isSurplus ? "text-[#92400e]" : isFulfilled ? "text-[#166534]" : "text-[#111111]"}
+        />
+      </dl>
+    </div>
+  );
+}
+
+function MetricCell({ label, value, valueClassName }: { label: string; value: number; valueClassName?: string }) {
+  return (
+    <div className="min-w-12">
+      <dd className={cn("font-display text-base leading-tight font-extrabold text-[#111111] tabular-nums", valueClassName)}>{value}</dd>
+      <dt className="text-[10px] leading-tight font-semibold text-[#111111]">{label}</dt>
+    </div>
+  );
+}
+
+function RestockBatchDialog({
+  open,
+  batch,
+  nextBatchNumber,
+  campaignId,
+  products,
+  onClose,
+}: {
+  open: boolean;
+  batch: RestockBatch | null;
+  nextBatchNumber: number;
+  campaignId: number;
+  products: PickableProduct[];
+  onClose: () => void;
+}) {
+  const createBatch = useCreateRestockBatch();
+  const updateBatch = useUpdateRestockBatch();
+
+  const [dateStr, setDateStr] = useState(() => toDateInputValue(Date.now()));
   const [note, setNote] = useState("");
-  const add = useAddStockMove();
-  const transfer = useTransferStock();
-  const other = otherLocation(location);
+  const [quantities, setQuantities] = useState<Map<number, number>>(() => new Map());
 
-  async function submit() {
-    if (!row || qty < 1) return;
-    try {
-      if (mode === "transfer") {
-        await transfer.mutateAsync({ campaignId, productId: row.productId, from: location, quantity: qty });
-        toast.success(`Đã chuyển ${qty} ${productLabel(row)} sang ${LOCATION_LABEL[other]}`);
-      } else {
-        await add.mutateAsync({ campaignId, productId: row.productId, location, quantity: mode === "add" ? qty : -qty, note });
-        toast.success(`${LOCATION_LABEL[location]}: ${mode === "add" ? "+" : "−"}${qty} ${productLabel(row)}`);
-      }
-      setQty(1);
+  useEffect(() => {
+    if (!open) return;
+    if (batch) {
+      setDateStr(toDateInputValue(batch.createdAt));
+      setNote(batch.note ?? "");
+      const m = new Map<number, number>();
+      for (const item of batch.items) m.set(item.productId, item.quantity);
+      setQuantities(m);
+    } else {
+      setDateStr(toDateInputValue(Date.now()));
       setNote("");
+      setQuantities(new Map());
+    }
+  }, [open, batch]);
+
+  function handleQtyChange(p: PickableProduct, nextQty: number) {
+    setQuantities((prev) => {
+      const next = new Map(prev);
+      if (nextQty <= 0) next.delete(p.id);
+      else next.set(p.id, nextQty);
+      return next;
+    });
+  }
+
+  const selectedItems = useMemo(
+    () =>
+      [...quantities.entries()]
+        .filter(([, qty]) => qty > 0)
+        .map(([productId, quantity]) => ({ productId, quantity })),
+    [quantities],
+  );
+  const totalQty = useMemo(() => selectedItems.reduce((s, i) => s + i.quantity, 0), [selectedItems]);
+  const saving = createBatch.isPending || updateBatch.isPending;
+
+  async function handleSave() {
+    if (!selectedItems.length) {
+      toast.error("Chọn ít nhất 1 món để nhập");
+      return;
+    }
+    const baseMs = batch?.createdAt ?? Date.now();
+    const createdAt = fromDateInputValue(dateStr, baseMs);
+    try {
+      if (batch) {
+        await updateBatch.mutateAsync({
+          id: batch.id,
+          input: { note: note.trim() || null, createdAt, items: selectedItems },
+        });
+        toast.success(`Đã cập nhật Lần ${batch.batchNumber}`);
+      } else {
+        const created = await createBatch.mutateAsync({
+          campaignId,
+          note: note.trim() || null,
+          createdAt,
+          items: selectedItems,
+        });
+        toast.success(`Đã lưu Lần ${created.batchNumber} (${created.totalQuantity} món)`);
+      }
       onClose();
     } catch (err) {
       toast.error(errorMessage(err));
     }
   }
 
-  const MODES: { value: Mode; label: string; icon: typeof PlusIcon }[] = [
-    { value: "add", label: "Nhập thêm", icon: PlusIcon },
-    { value: "remove", label: "Bớt", icon: MinusIcon },
-    { value: "transfer", label: `Chuyển sang ${LOCATION_LABEL[other]}`, icon: ArrowRightLeftIcon },
-  ];
-
   return (
-    <Dialog open={!!row} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="admin-shell overflow-hidden p-4 sm:p-5">
         <DialogHeader>
-          <DialogTitle>{row ? productLabel(row) : ""}</DialogTitle>
-          <DialogDescription>
-            {LOCATION_LABEL[location]}: đã mua {row?.byLocation[location].bought ?? 0}, cần {row?.byLocation[location].need ?? 0}
-          </DialogDescription>
+          <DialogTitle className="text-lg font-extrabold text-[#111111]">
+            {batch ? `Sửa Lần ${batch.batchNumber}` : `Nhập hàng Lần ${nextBatchNumber}`}
+          </DialogTitle>
+          <DialogDescription>Chọn phân loại và số lượng hàng đã mua trong lần nhập này.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Thao tác">
-          {MODES.map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              role="radio"
-              aria-checked={mode === m.value}
-              onClick={() => setMode(m.value)}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full border-2 px-3 py-1.5 text-sm font-semibold",
-                mode === m.value ? "border-primary bg-pink text-accent-foreground" : "bg-card",
-              )}
-            >
-              <m.icon className="size-4" /> {m.label}
-            </button>
-          ))}
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="stock-qty">Số lượng</Label>
-          <Input id="stock-qty" type="number" inputMode="numeric" min={1} max={999} value={qty} onChange={(e) => setQty(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
-        </div>
-        {mode !== "transfer" && (
-          <div className="grid gap-1.5">
-            <Label htmlFor="stock-note">Ghi chú (không bắt buộc)</Label>
-            <Input id="stock-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={mode === "remove" ? "Ví dụ: hàng lỗi" : "Ví dụ: mua ở quầy B"} />
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid gap-1">
+            <Label htmlFor="batch-date" className="text-xs font-bold text-[#111111]">
+              Ngày nhập
+            </Label>
+            <Input
+              id="batch-date"
+              type="date"
+              value={dateStr}
+              onChange={(e) => setDateStr(e.target.value)}
+              className="h-9 font-medium text-[#111111]"
+            />
           </div>
-        )}
-        <DialogFooter>
-          <Button onClick={submit} disabled={qty < 1 || add.isPending || transfer.isPending}>
-            {mode === "add" ? `Nhập ${qty}` : mode === "remove" ? `Bớt ${qty}` : `Chuyển ${qty}`}
-          </Button>
+          <div className="grid gap-1">
+            <Label htmlFor="batch-note" className="text-xs font-bold text-[#111111]">
+              Ghi chú (tuỳ chọn)
+            </Label>
+            <Input
+              id="batch-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={300}
+              placeholder="Ví dụ: Quầy merch cổng B"
+              className="h-9 font-medium text-[#111111]"
+            />
+          </div>
+        </div>
+
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-1">
+          <VariantProductPicker
+            products={products}
+            quantities={quantities}
+            onChangeQty={handleQtyChange}
+            showPrice={false}
+            showCollections
+            maxQty={9999}
+            searchPlaceholder="Tìm món để nhập…"
+          />
+        </div>
+
+        <DialogFooter className="flex-row items-center justify-between gap-2 border-t pt-3">
+          <div className="text-xs font-bold text-[#111111]">
+            Đã chọn <span className="text-primary tabular-nums">{selectedItems.length}</span> món ·{" "}
+            <span className="text-primary tabular-nums">{totalQty}</span> SL
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
+              Huỷ
+            </Button>
+            <Button type="button" onClick={handleSave} disabled={saving || !selectedItems.length}>
+              {saving && <Loader2Icon className="animate-spin" />}
+              {batch ? "Lưu thay đổi" : `Lưu Lần ${nextBatchNumber}`}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -66,7 +66,7 @@ export default function AdminLayout() {
 
 const NAV = [
   { to: "/admin", label: "Đơn hàng", icon: ClipboardListIcon, end: true },
-  { to: "/admin/stock", label: "Số lượng", icon: BoxesIcon },
+  { to: "/admin/stock", label: "Kho", icon: BoxesIcon },
   { to: "/admin/products", label: "Sản phẩm", icon: PackageIcon },
   { to: "/admin/customers", label: "Khách", icon: UsersIcon },
   { to: "/admin/stats", label: "Tổng kết", icon: BarChart3Icon },

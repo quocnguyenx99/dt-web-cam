@@ -225,6 +225,32 @@ export const stockTransferSchema = z.object({
 });
 export type StockTransferInput = z.input<typeof stockTransferSchema>;
 
+export const restockBatchItemSchema = z.object({
+  productId: z.number().int().positive(),
+  quantity: z.number().int().min(1, "Số lượng phải lớn hơn 0").max(9999),
+});
+
+export const restockBatchItemsSchema = z
+  .array(restockBatchItemSchema)
+  .min(1, "Chọn ít nhất 1 món")
+  .max(500)
+  .refine((items) => new Set(items.map((i) => i.productId)).size === items.length, "Sản phẩm bị trùng trong lần nhập");
+
+export const restockBatchInputSchema = z.object({
+  campaignId: z.number().int().positive(),
+  note: optionalText(300),
+  createdAt: z.number().int().positive().optional(),
+  items: restockBatchItemsSchema,
+});
+export type RestockBatchInput = z.input<typeof restockBatchInputSchema>;
+
+export const restockBatchUpdateSchema = z.object({
+  note: optionalText(300),
+  createdAt: z.number().int().positive().optional(),
+  items: restockBatchItemsSchema,
+});
+export type RestockBatchUpdateInput = z.input<typeof restockBatchUpdateSchema>;
+
 export const settingsSchema = z.object({
   shopName: z.string().trim().min(1).max(80),
   contactUrl: optionalText(300),
