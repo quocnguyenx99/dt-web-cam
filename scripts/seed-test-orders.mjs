@@ -518,41 +518,56 @@ async function main() {
     console.log(`✓ Bị chặn đúng rule (HTTP ${res.status}): ${rc.name} -> "${res.data?.error}"`);
   }
 
-  // 5. Tạo 2 lần nhập kho (Lần 1, Lần 2) có đủ Thiếu / Đủ / Dư
+  // 5. Tạo 3 lần nhập kho (Lần 1, Lần 2, Lần 3) có đủ Thiếu / Đủ / Dư + giữ ít nhất 1 món chưa nhập lần nào
   const now = Date.now();
   const batch1 = await mustApi("POST", "/api/stock/batches", {
     campaignId: campaign.id,
     note: "Đợt 1 – gom trước concert",
     createdAt: now - 48 * 3_600_000,
     items: [
-      { productId: P.PACK.id, quantity: 6 },
+      { productId: P.PACK.id, quantity: 4 },
       { productId: P.BOX.id, quantity: 1 },
-      { productId: P.BANDANA_TM.id, quantity: 4 },
+      { productId: P.BANDANA_TM.id, quantity: 2 },
       { productId: P.BANDANA_TP.id, quantity: 2 },
       { productId: P.TOWEL.id, quantity: 2 },
       { productId: P.KEYCHAIN.id, quantity: 2 },
-      { productId: P.SOCKS.id, quantity: 3 },
+      { productId: P.SOCKS.id, quantity: 2 },
       { productId: P.TANK_BLACK_M.id, quantity: 2 },
       { productId: P.AETHER_S.id, quantity: 2 },
-      { productId: P.CAP.id, quantity: 2 },
+      { productId: P.CAP.id, quantity: 1 },
     ],
   });
   const batch2 = await mustApi("POST", "/api/stock/batches", {
     campaignId: campaign.id,
-    note: "Đợt 2 – nhập bổ sung",
-    createdAt: now - 12 * 3_600_000,
+    note: "Đợt 2 – nhập bổ sung lần 2",
+    createdAt: now - 24 * 3_600_000,
     items: [
-      { productId: P.PACK.id, quantity: 6 },
+      { productId: P.PACK.id, quantity: 5 },
       { productId: P.BOX.id, quantity: 1 },
+      { productId: P.BANDANA_TM.id, quantity: 2 },
       { productId: P.TOWEL.id, quantity: 1 },
+      { productId: P.SOCKS.id, quantity: 1 },
       { productId: P.TANK_BLACK_M.id, quantity: 1 },
-      { productId: P.TANK_BLACK_L.id, quantity: 1 },
       { productId: P.TANK_GRAY_S.id, quantity: 1 },
-      { productId: P.CADENCE_L.id, quantity: 1 },
       { productId: P.RAINCOAT.id, quantity: 2 },
     ],
   });
-  console.log(`✓ Đã tạo 2 lần nhập kho: Lần ${batch1.batchNumber} (${batch1.totalQuantity} sp), Lần ${batch2.batchNumber} (${batch2.totalQuantity} sp)`);
+  const batch3 = await mustApi("POST", "/api/stock/batches", {
+    campaignId: campaign.id,
+    note: "Đợt 3 – nhập vét trước ngày diễn",
+    createdAt: now - 6 * 3_600_000,
+    items: [
+      { productId: P.PACK.id, quantity: 3 },
+      { productId: P.CAP.id, quantity: 1 },
+      { productId: P.CADENCE_L.id, quantity: 1 },
+      { productId: P.TANK_BLACK_L.id, quantity: 1 },
+      { productId: P.BANDANA_VL.id, quantity: 1 },
+    ],
+  });
+  const batches = [batch1, batch2, batch3];
+  console.log(
+    `✓ Đã tạo ${batches.length} lần nhập kho: ${batches.map((b) => `Lần ${b.batchNumber} (${b.totalQuantity} sp)`).join(", ")}`,
+  );
 
   // 6. Đọc lại toàn bộ số liệu thực tế từ API để đối chiếu & xuất báo cáo
   const [afterCounts, orderCounts, stockReport] = [
@@ -573,8 +588,7 @@ async function main() {
       orderCounts,
       createdRecords,
       stockReport,
-      batch1,
-      batch2,
+      batches,
       rejections,
     });
     mkdirSync(dirname(REPORT_PATH), { recursive: true });
@@ -594,8 +608,7 @@ function formatTestReportMarkdown({
   orderCounts,
   createdRecords,
   stockReport,
-  batch1,
-  batch2,
+  batches,
   rejections,
 }) {
   const statusLabel = {
@@ -649,21 +662,21 @@ function formatTestReportMarkdown({
   lines.push("");
   lines.push("## 2. Số liệu Kho kỳ vọng theo từng sản phẩm (chỉ tính đơn chưa huỷ)");
   lines.push("");
-  lines.push(`- **Lần mua 1:** ${batch1.note} (tổng ${batch1.totalQuantity} sp)`);
-  lines.push(`- **Lần mua 2:** ${batch2.note} (tổng ${batch2.totalQuantity} sp)`);
+  for (const b of batches) {
+    lines.push(`- **Lần mua ${b.batchNumber}:** ${b.note} (${b.items.length} món, tổng ${b.totalQuantity} sp)`);
+  }
   lines.push("");
-  lines.push("| Sản phẩm | Phân loại | Cần mua | Đã mua (Lần 1 + Lần 2) | Còn thiếu | Dư | Tình trạng |");
+  const batchCols = batches.map((b) => `Lần ${b.batchNumber}`).join(" + ");
+  lines.push(`| Sản phẩm | Phân loại | Cần mua | Đã mua (${batchCols}) | Còn thiếu | Dư | Tình trạng |`);
   lines.push("|---|---|---:|---:|---:|---:|---|");
 
-  const b1Map = new Map(batch1.items.map((i) => [i.productId, i.quantity]));
-  const b2Map = new Map(batch2.items.map((i) => [i.productId, i.quantity]));
+  const batchMaps = batches.map((b) => new Map(b.items.map((i) => [i.productId, i.quantity])));
 
   for (const r of stockReport.rows.filter((x) => x.need > 0 || x.bought > 0)) {
-    const q1 = b1Map.get(r.productId) ?? 0;
-    const q2 = b2Map.get(r.productId) ?? 0;
-    const state = r.missing > 0 ? "Thiếu" : r.surplus > 0 ? "Dư" : "Đủ";
+    const qs = batchMaps.map((m) => m.get(r.productId) ?? 0);
+    const state = r.bought === 0 ? "Thiếu (chưa nhập lần nào)" : r.missing > 0 ? "Thiếu" : r.surplus > 0 ? "Dư" : "Đủ";
     lines.push(
-      `| ${r.name} | ${r.variant ?? "—"} | ${r.need} | ${r.bought} (${q1} + ${q2}) | ${r.missing} | ${r.surplus} | ${state} |`,
+      `| ${r.name} | ${r.variant ?? "—"} | ${r.need} | ${r.bought} (${qs.join(" + ")}) | ${r.missing} | ${r.surplus} | ${state} |`,
     );
   }
 
