@@ -1,5 +1,6 @@
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import type { Fulfillment } from "../../shared/constants";
 import { settingsSchema } from "../../shared/schemas";
 import type { Stats } from "../../shared/types";
 import { orders } from "../db/schema";
@@ -7,19 +8,42 @@ import { getSettings, saveSettings } from "../lib/db";
 import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
+export type StatsWhere = "all" | "concert_day3" | "concert_day4" | "sg";
+
+/** Chuyển bộ lọc địa điểm thống kê (`where`) thành danh sách fulfillment cần lọc (null = tất cả). */
+export function resolveStatsFulfillments(where?: string | null): Fulfillment[] | null {
+  switch (where) {
+    case "concert_day3":
+      return ["concert_day3"];
+    case "concert_day4":
+      return ["concert_day4"];
+    case "sg":
+      return ["sg_pickup", "sg_ship"];
+    default:
+      return null;
+  }
+}
+
+export function buildStatsFilter(campaignId?: number | null, where?: string | null) {
+  const fulfillments = resolveStatsFulfillments(where);
+  return and(
+    campaignId ? eq(orders.campaignId, campaignId) : undefined,
+    fulfillments
+      ? fulfillments.length === 1
+        ? eq(orders.fulfillment, fulfillments[0])
+        : inArray(orders.fulfillment, fulfillments)
+      : undefined,
+  );
+}
+
 const active = sql`${orders.cancelledAt} is null`;
 const sumWhen = (cond: ReturnType<typeof sql>, value: ReturnType<typeof sql>) =>
   sql<number>`coalesce(sum(case when ${active} and ${cond} then ${value} else 0 end), 0)`;
 
 export const statsRoutes = new Hono<AppEnv>().get("/", async (c) => {
-  const from = Number(c.req.query("from")) || undefined;
-  const to = Number(c.req.query("to")) || undefined;
+  const whereParam = c.req.query("where");
   const campaignId = parseId(c.req.query("campaignId") ?? "");
-  const range = and(
-    campaignId ? eq(orders.campaignId, campaignId) : undefined,
-    from ? gte(orders.createdAt, from) : undefined,
-    to ? lte(orders.createdAt, to) : undefined,
-  );
+  const filter = buildStatsFilter(campaignId, whereParam);
 
   const one = sql`1`;
   // Đơn chờ xác nhận chưa tính vào doanh thu, chỉ đếm riêng
@@ -44,7 +68,7 @@ export const statsRoutes = new Hono<AppEnv>().get("/", async (c) => {
       unpaidCount: sumWhen(sql`${orders.paymentStatus} = 'unpaid' and ${confirmed}`, one),
     })
     .from(orders)
-    .where(range)
+    .where(filter)
     .get();
 
   const n = (v: unknown) => Number(v ?? 0);

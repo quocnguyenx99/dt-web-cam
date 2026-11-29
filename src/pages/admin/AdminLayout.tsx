@@ -51,7 +51,7 @@ export default function AdminLayout() {
   }
 
   return (
-    <div className="min-h-dvh pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0 md:pl-60">
+    <div className="admin-shell min-h-dvh pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0 md:pl-60">
       <Sidebar onLogout={logout} />
       <MobileHeader onLogout={logout} />
       <main className="mx-auto max-w-3xl px-4 py-4">
@@ -85,7 +85,7 @@ function CampaignSwitcher({ className }: { className?: string }) {
       aria-label="Đợt đang làm việc"
       value={campaign?.id ?? ""}
       onChange={(e) => setCurrentCampaignId(Number(e.target.value))}
-      className={cn("h-10 bg-pink/50 font-semibold", className)}
+      className={cn("h-10 bg-pink/60 font-bold text-foreground", className)}
     >
       {campaigns.map((c) => (
         <option key={c.id} value={c.id}>
@@ -105,7 +105,7 @@ function usePendingCount() {
 
 function MobileHeader({ onLogout }: { onLogout: () => void }) {
   return (
-    <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-background/90 px-4 py-2 backdrop-blur md:hidden">
+    <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-background/95 px-4 py-2 backdrop-blur md:hidden">
       <CampaignSwitcher className="min-w-0 flex-1" />
       <Button asChild variant="ghost" size="icon-sm" aria-label="Tổng kết">
         <Link to="/admin/stats">
@@ -122,7 +122,7 @@ function MobileHeader({ onLogout }: { onLogout: () => void }) {
           <SettingsIcon />
         </Link>
       </Button>
-      <Button variant="ghost" size="icon-sm" onClick={onLogout} aria-label="Đăng xuất">
+      <Button asChild={false} variant="ghost" size="icon-sm" onClick={onLogout} aria-label="Đăng xuất">
         <LogOutIcon />
       </Button>
     </header>
@@ -136,7 +136,7 @@ function Sidebar({ onLogout }: { onLogout: () => void }) {
     <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col gap-1 border-r bg-card p-3 md:flex">
       <Link to="/admin" className="mb-2 flex items-center gap-2 px-2 py-2">
         <img src="/icon.svg" alt="" className="size-8 rounded-xl" />
-        <span className="truncate font-display text-lg font-bold">{shopName}</span>
+        <span className="truncate font-display text-lg font-extrabold text-foreground">{shopName}</span>
       </Link>
       <CampaignSwitcher className="mb-2" />
       <Button asChild className="mb-3">
@@ -150,21 +150,21 @@ function Sidebar({ onLogout }: { onLogout: () => void }) {
           to={item.to}
           end={item.end}
           className={({ isActive }) =>
-            cn("flex items-center gap-3 rounded-full px-3 py-2 text-sm font-semibold hover:bg-accent", isActive && "bg-pink text-accent-foreground")
+            cn("flex items-center gap-3 rounded-full px-3 py-2 text-sm font-bold text-foreground hover:bg-accent", isActive && "bg-pink text-foreground")
           }
         >
           <item.icon className="size-4" />
           {item.label}
-          {item.end && pending > 0 && <span className="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground">{pending}</span>}
+          {item.end && pending > 0 && <span className="ml-auto rounded-full bg-primary px-2 text-xs font-bold text-primary-foreground">{pending}</span>}
         </NavLink>
       ))}
       <NavLink
         to="/admin/settings"
-        className={({ isActive }) => cn("flex items-center gap-3 rounded-full px-3 py-2 text-sm font-semibold hover:bg-accent", isActive && "bg-pink")}
+        className={({ isActive }) => cn("flex items-center gap-3 rounded-full px-3 py-2 text-sm font-bold text-foreground hover:bg-accent", isActive && "bg-pink text-foreground")}
       >
         <SettingsIcon className="size-4" /> Cài đặt
       </NavLink>
-      <div className="mt-auto flex items-center justify-between px-3 text-xs text-muted-foreground">
+      <div className="mt-auto flex items-center justify-between px-3 text-xs font-medium text-muted-foreground">
         <span>{getActor() ?? ""}</span>
         <Button variant="ghost" size="sm" onClick={onLogout}>
           <LogOutIcon /> Đăng xuất
@@ -186,13 +186,13 @@ function BottomNav() {
             to={item.to}
             end={item.end}
             className={({ isActive }) =>
-              cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-muted-foreground", isActive && "text-primary")
+              cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-bold text-muted-foreground", isActive && "text-primary")
             }
           >
             <item.icon className="size-5" />
             {item.label}
             {item.end && pending > 0 && (
-              <span className="absolute top-2 left-1/2 ml-2 rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">{pending}</span>
+              <span className="absolute top-2 left-1/2 ml-2 rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">{pending}</span>
             )}
           </NavLink>
         ) : (

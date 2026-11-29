@@ -40,11 +40,11 @@ export default function OrderFormPage() {
 
   if (orderId) {
     if (order.isPending) return <Skeleton className="h-60" />;
-    if (!order.data) return <p className="py-10 text-center text-muted-foreground">Không tìm thấy đơn hàng</p>;
+    if (!order.data) return <p className="py-10 text-center font-medium text-muted-foreground">Không tìm thấy đơn hàng</p>;
     if (order.data.cancelledAt || order.data.status === "delivered") {
       return (
         <div className="flex flex-col items-center gap-3 py-10 text-center">
-          <p>Đơn #{order.data.code} đã {order.data.cancelledAt ? "huỷ" : "giao"}, không sửa món được nữa.</p>
+          <p className="font-semibold text-foreground">Đơn #{order.data.code} đã {order.data.cancelledAt ? "huỷ" : "giao"}, không sửa món được nữa.</p>
           <Button asChild>
             <Link to={`/admin/orders/new?customerId=${order.data.customerId}`}>Tạo đơn mới cho khách này</Link>
           </Button>
@@ -200,20 +200,20 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
         <Button variant="ghost" size="icon-sm" onClick={() => navigate(-1)} aria-label="Quay lại">
           <ArrowLeftIcon />
         </Button>
-        <h1 className="text-xl font-bold">{existing ? `Sửa đơn #${existing.code}` : "Tạo đơn mới"}</h1>
+        <h1 className="text-xl font-extrabold text-foreground">{existing ? `Sửa đơn #${existing.code}` : "Tạo đơn mới"}</h1>
       </div>
 
       {/* 1. Khách hàng */}
       <section className="flex flex-col gap-3">
-        <h2 className="text-base font-bold">1. Khách hàng</h2>
+        <h2 className="text-base font-extrabold text-foreground">1. Khách hàng</h2>
         {customer && !changingCustomer ? (
           <Card className="flex items-center gap-3 p-3">
             <div className="flex size-10 items-center justify-center rounded-full bg-accent text-accent-foreground">
               <UserIcon className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{customer.socialName}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="truncate font-bold text-foreground">{customer.socialName}</p>
+              <p className="text-xs font-medium text-muted-foreground">
                 {customer.platform ? `${PLATFORM_LABEL[customer.platform]}` : ""}
                 {existingUsage.orderCount > 0 && (
                   <>
@@ -255,15 +255,15 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
         <>
           {/* 2. Món đã chọn */}
           <section className="flex flex-col gap-3">
-            <h2 className="text-base font-bold">2. Món đã chọn ({totals.quantity})</h2>
+            <h2 className="text-base font-extrabold text-foreground">2. Món đã chọn ({totals.quantity})</h2>
             {cart.length ? (
               <Card className="divide-y">
                 {cart.map((l) => (
                   <div key={l.key} className="flex items-center gap-3 p-3">
                     <ProductImage imageKey={l.imageKey} name={l.name} className="size-12 shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{l.name}</p>
-                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <p className="truncate text-sm font-bold text-foreground">{l.name}</p>
+                      <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
                         {formatVnd(l.unitPrice)}
                         {existing && !l.itemId && <Badge variant="new">Mới thêm</Badge>}
                       </p>
@@ -272,7 +272,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                       <Button variant="outline" size="icon-sm" onClick={() => changeQty(l.key, -1)} aria-label="Bớt">
                         {l.quantity === 1 ? <XIcon /> : <MinusIcon />}
                       </Button>
-                      <span className="w-7 text-center font-semibold">{l.quantity}</span>
+                      <span className="w-7 text-center font-bold text-foreground">{l.quantity}</span>
                       <Button variant="outline" size="icon-sm" onClick={() => changeQty(l.key, 1)} aria-label="Thêm">
                         <PlusIcon />
                       </Button>
@@ -281,19 +281,19 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                 ))}
               </Card>
             ) : (
-              <p className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">Chạm vào sản phẩm bên dưới để thêm vào đơn</p>
+              <p className="rounded-xl border border-dashed p-4 text-center text-sm font-medium text-muted-foreground">Chạm vào sản phẩm bên dưới để thêm vào đơn</p>
             )}
           </section>
 
           {/* 3. Chọn sản phẩm */}
           <section className="flex flex-col gap-3">
-            <h2 className="text-base font-bold">3. Chọn sản phẩm</h2>
+            <h2 className="text-base font-extrabold text-foreground">3. Chọn sản phẩm</h2>
             {campaignId && <ProductPicker campaignId={campaignId} quantities={quantities} onAdd={addProduct} />}
           </section>
 
           {/* 4. Nhận hàng */}
           <section className="flex flex-col gap-3">
-            <h2 className="text-base font-bold">4. Nhận hàng</h2>
+            <h2 className="text-base font-extrabold text-foreground">4. Nhận hàng</h2>
             <Card className="flex flex-col gap-4 p-4">
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Hình thức nhận">
                 {FULFILLMENTS.map((f) => (
@@ -304,8 +304,8 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                     aria-checked={fulfillment === f}
                     onClick={() => setFulfillment(f)}
                     className={cn(
-                      "rounded-full border-2 px-3 py-1.5 text-sm font-semibold",
-                      fulfillment === f ? "border-primary bg-pink text-accent-foreground" : "bg-card",
+                      "rounded-full border-2 px-3 py-1.5 text-sm font-bold",
+                      fulfillment === f ? "border-primary bg-pink text-foreground" : "border-border bg-card text-foreground",
                     )}
                   >
                     {FULFILLMENT_LABEL[f]}
@@ -342,61 +342,61 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                   </div>
                 </>
               )}
-              {existing?.customerNote && <p className="rounded-xl bg-butter/60 px-3 py-2 text-sm">Khách ghi: {existing.customerNote}</p>}
+              {existing?.customerNote && <p className="rounded-xl bg-butter/70 px-3 py-2 text-sm font-medium text-foreground">Khách ghi: {existing.customerNote}</p>}
             </Card>
           </section>
 
           {/* 5. Ghi chú & tổng kết */}
           <section className="flex flex-col gap-3">
-            <h2 className="text-base font-bold">5. Ghi chú & tổng kết</h2>
+            <h2 className="text-base font-extrabold text-foreground">5. Ghi chú & tổng kết</h2>
             <Card className="flex flex-col gap-4 p-4">
               <div className="grid gap-1.5">
                 <Label htmlFor="note">Ghi chú nội bộ (khách không thấy)</Label>
                 <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="vd: khách hẹn nhận chiều thứ 7" />
               </div>
               <dl className="flex flex-col gap-1 border-t pt-3 text-sm">
-                <div className="flex justify-between text-muted-foreground">
+                <div className="flex justify-between font-medium text-muted-foreground">
                   <dt>Tiền hàng</dt>
-                  <dd>{formatVnd(totals.subtotal)}</dd>
+                  <dd className="tabular-nums">{formatVnd(totals.subtotal)}</dd>
                 </div>
                 {totals.discountAmount > 0 && (
-                  <div className="flex justify-between font-medium text-success">
+                  <div className="flex justify-between font-bold text-success">
                     <dt>Khuyến mãi</dt>
-                    <dd>-{formatVnd(totals.discountAmount)}</dd>
+                    <dd className="tabular-nums">-{formatVnd(totals.discountAmount)}</dd>
                   </div>
                 )}
                 {totals.feeAmount > 0 && (
-                  <div className="flex justify-between text-muted-foreground">
+                  <div className="flex justify-between font-medium text-muted-foreground">
                     <dt>Phí cam</dt>
-                    <dd>{formatVnd(totals.feeAmount)}</dd>
+                    <dd className="tabular-nums">{formatVnd(totals.feeAmount)}</dd>
                   </div>
                 )}
                 {fulfillment === "sg_ship" && (
-                  <div className="flex justify-between text-muted-foreground">
+                  <div className="flex justify-between font-medium text-muted-foreground">
                     <dt>Phí ship</dt>
-                    <dd>{shippingFee === null ? "Báo sau" : formatVnd(shippingFee)}</dd>
+                    <dd className="tabular-nums">{shippingFee === null ? "Báo sau" : formatVnd(shippingFee)}</dd>
                   </div>
                 )}
-                <div className="flex justify-between text-base font-semibold">
+                <div className="flex justify-between text-base font-extrabold text-foreground">
                   <dt>Tổng cộng</dt>
-                  <dd className="text-primary">{formatVnd(totals.total)}</dd>
+                  <dd className="text-primary tabular-nums">{formatVnd(totals.total)}</dd>
                 </div>
               </dl>
             </Card>
           </section>
 
           {cart.length > 0 && !purchaseRuleCheck.ok && purchaseRuleCheck.message && (
-            <div role="alert" className="flex gap-2 rounded-xl border border-warning/60 bg-warning/15 p-3 text-sm">
+            <div role="alert" className="flex gap-2 rounded-xl border border-warning/60 bg-warning/15 p-3 text-sm text-foreground">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
               <div className="flex flex-col gap-1">
-                <p className="font-semibold">Cảnh báo vượt rule mua hàng (admin vẫn có thể lưu)</p>
-                <p>{purchaseRuleCheck.message}</p>
+                <p className="font-bold">Cảnh báo vượt rule mua hàng (admin vẫn có thể lưu)</p>
+                <p className="font-medium">{purchaseRuleCheck.message}</p>
               </div>
             </div>
           )}
 
           {(willRevertStatus || willRevertPayment) && (
-            <div className="flex gap-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
+            <div className="flex gap-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm font-medium text-foreground">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
               <div className="flex flex-col gap-1">
                 {willRevertStatus && <p>Đơn đang "Đã đủ hàng" sẽ chuyển về "Đã tiếp nhận" để soạn thêm món mới.</p>}
@@ -412,10 +412,10 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
           <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 border-t bg-background/95 px-4 py-3 backdrop-blur md:bottom-0 md:pl-60">
             <div className="mx-auto flex max-w-3xl items-center gap-3">
               <div className="flex-1">
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs font-semibold text-muted-foreground">
                   {totals.quantity} món{totals.discountAmount > 0 ? ` · Giảm ${formatVnd(totals.discountAmount)}` : ""}
                 </p>
-                <p className="text-lg font-bold text-primary">{formatVnd(totals.total)}</p>
+                <p className="text-lg font-extrabold text-primary tabular-nums">{formatVnd(totals.total)}</p>
               </div>
               <Button size="lg" onClick={save} disabled={pending || !cart.length}>
                 {pending && <Loader2Icon className="animate-spin" />}

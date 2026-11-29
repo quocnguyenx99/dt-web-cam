@@ -1,5 +1,5 @@
-import { CheckIcon, PackageIcon, StoreIcon, TicketIcon, TruckIcon } from "lucide-react";
-import { FULFILLMENT_LABEL, type Fulfillment, METHOD_LABEL, ORDER_STATUSES, type OrderStatus, PAYMENT_LABEL, STATUS_SHORT } from "@shared/constants";
+import { AlertCircleIcon, BanknoteIcon, CheckIcon, ClockIcon, LandmarkIcon, PackageIcon, StoreIcon, TicketIcon, TruckIcon } from "lucide-react";
+import { FULFILLMENT_LABEL, type Fulfillment, ORDER_STATUSES, type OrderStatus, PAYMENT_LABEL, STATUS_SHORT } from "@shared/constants";
 import type { OrderSummary } from "@shared/types";
 import { Badge } from "@/components/ui/badge";
 import { imageUrl } from "@/lib/api";
@@ -13,17 +13,26 @@ export function StatusBadge({ order }: { order: Pick<OrderSummary, "status" | "c
 
 export function PaymentBadge({ order }: { order: Pick<OrderSummary, "paymentStatus" | "paymentMethod" | "paidAmount" | "total"> }) {
   if (order.paymentStatus === "paid") {
+    const Icon = order.paymentMethod === "cash" ? BanknoteIcon : order.paymentMethod === "transfer" ? LandmarkIcon : CheckIcon;
+    const label = order.paymentMethod === "cash" ? "Đã thu TM" : order.paymentMethod === "transfer" ? "Đã thu CK" : PAYMENT_LABEL.paid;
     return (
-      <Badge variant="paid">
-        {PAYMENT_LABEL.paid}
-        {order.paymentMethod ? ` (${METHOD_LABEL[order.paymentMethod]})` : ""}
+      <Badge variant="paid" className="rounded-full border-2 px-2.5 py-0.5 text-xs font-bold [&>svg]:size-3.5">
+        <Icon /> {label}
       </Badge>
     );
   }
   if (order.paidAmount > 0) {
-    return <Badge variant="unpaid">Thu thêm {formatVnd(order.total - order.paidAmount)}</Badge>;
+    return (
+      <Badge variant="unpaid" className="rounded-full border-2 px-2.5 py-0.5 text-xs font-bold [&>svg]:size-3.5">
+        <AlertCircleIcon /> Thu thêm {formatVnd(order.total - order.paidAmount)}
+      </Badge>
+    );
   }
-  return <Badge variant="unpaid">{PAYMENT_LABEL.unpaid}</Badge>;
+  return (
+    <Badge variant="unpaid" className="rounded-full border-2 px-2.5 py-0.5 text-xs font-bold [&>svg]:size-3.5">
+      <ClockIcon /> {PAYMENT_LABEL.unpaid}
+    </Badge>
+  );
 }
 
 const FULFILLMENT_ICON: Record<Fulfillment, typeof TicketIcon> = {
@@ -67,8 +76,8 @@ export function StatusStepper({ status, cancelled, times }: { status: OrderStatu
             >
               {done ? <CheckIcon className="size-4" strokeWidth={3} /> : i + 1}
             </span>
-            <span className={cn("px-0.5 text-[11px] leading-tight", active ? "font-semibold text-foreground" : "text-muted-foreground")}>{STATUS_SHORT[step]}</span>
-            {time && (i <= current || done) && <span className="text-[10px] leading-tight text-muted-foreground">{formatTime(time)}</span>}
+            <span className={cn("px-0.5 text-[11px] leading-tight", active ? "font-bold text-foreground" : "font-medium text-muted-foreground")}>{STATUS_SHORT[step]}</span>
+            {time && (i <= current || done) && <span className="text-[10px] leading-tight font-medium text-muted-foreground">{formatTime(time)}</span>}
           </li>
         );
       })}

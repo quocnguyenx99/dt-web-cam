@@ -1,5 +1,4 @@
-import { ArrowLeftIcon, BanIcon, CopyIcon, LinkIcon, PencilIcon, PlusIcon, ScissorsIcon, UserIcon } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeftIcon, BanIcon, CopyIcon, LinkIcon, PencilIcon, UserIcon } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import {
@@ -14,18 +13,16 @@ import {
   PLATFORM_LABEL,
   STATUS_SHORT,
 } from "@shared/constants";
-import type { OrderDetail, OrderEvent } from "@shared/types";
+import type { OrderEvent } from "@shared/types";
 import { OrderQuickActions } from "@/components/order-actions";
 import { FulfillmentBadge, PaymentBadge, ProductImage, StatusBadge, StatusStepper } from "@/components/order-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { errorMessage } from "@/lib/api";
 import { formatTime, formatVnd } from "@/lib/format";
 import { billLink, buildOrderMessage } from "@/lib/order-message";
-import { useChangeOrderState, useOrder, useSettings, useSplitOrder } from "@/lib/queries";
+import { useChangeOrderState, useOrder, useSettings } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 export default function OrderDetailPage() {
@@ -34,10 +31,9 @@ export default function OrderDetailPage() {
   const { data: order, isPending } = useOrder(id);
   const settings = useSettings();
   const { change, isPending: changing } = useChangeOrderState();
-  const [splitting, setSplitting] = useState(false);
 
   if (isPending) return <Skeleton className="h-80" />;
-  if (!order) return <p className="py-10 text-center text-muted-foreground">Không tìm thấy đơn hàng</p>;
+  if (!order) return <p className="py-10 text-center font-medium text-muted-foreground">Không tìm thấy đơn hàng</p>;
 
   const isOpen = !order.cancelledAt && order.status !== "delivered";
   const tag = `#${order.code} ${order.socialName}`;
@@ -57,7 +53,7 @@ export default function OrderDetailPage() {
         <Button variant="ghost" size="icon-sm" onClick={() => navigate(-1)} aria-label="Quay lại">
           <ArrowLeftIcon />
         </Button>
-        <h1 className="flex-1 text-xl font-bold">Đơn #{order.code}</h1>
+        <h1 className="flex-1 text-xl font-extrabold text-foreground">Đơn #{order.code}</h1>
         {isOpen && (
           <Button asChild variant="outline" size="sm">
             <Link to={`/admin/orders/${order.id}/edit`}>
@@ -73,8 +69,8 @@ export default function OrderDetailPage() {
             <UserIcon className="size-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold">{order.socialName}</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="truncate text-base font-bold text-foreground">{order.socialName}</p>
+            <p className="text-xs font-medium text-muted-foreground">
               {order.customer.platform ? `${PLATFORM_LABEL[order.customer.platform]}, ` : ""}
               {order.source === "customer" ? "khách tự đặt" : "tạo"} {formatTime(order.createdAt)}
             </p>
@@ -104,49 +100,49 @@ export default function OrderDetailPage() {
           <div key={item.id} className="flex items-center gap-3 p-3">
             <ProductImage imageKey={item.imageKey} name={item.name} className="size-14 shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{item.name}</p>
-              <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <p className="truncate text-sm font-bold text-foreground">{item.name}</p>
+              <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 {formatVnd(item.unitPrice)} × {item.quantity}
                 {item.addedAt - order.createdAt > ADDED_LATER_THRESHOLD_MS && <Badge variant="new">Mới thêm {formatTime(item.addedAt)}</Badge>}
               </p>
             </div>
-            <p className="text-sm font-semibold">{formatVnd(item.lineTotal)}</p>
+            <p className="text-sm font-bold text-foreground tabular-nums">{formatVnd(item.lineTotal)}</p>
           </div>
         ))}
         <dl className="flex flex-col gap-1 p-4 text-sm">
-          <div className="flex justify-between text-muted-foreground">
+          <div className="flex justify-between font-medium text-muted-foreground">
             <dt>Tiền hàng</dt>
-            <dd>{formatVnd(order.subtotal)}</dd>
+            <dd className="tabular-nums">{formatVnd(order.subtotal)}</dd>
           </div>
           {order.discountAmount > 0 && (
-            <div className="flex justify-between font-medium text-success">
+            <div className="flex justify-between font-bold text-success">
               <dt>Khuyến mãi</dt>
-              <dd>-{formatVnd(order.discountAmount)}</dd>
+              <dd className="tabular-nums">-{formatVnd(order.discountAmount)}</dd>
             </div>
           )}
           {order.feeAmount > 0 && (
-            <div className="flex justify-between text-muted-foreground">
+            <div className="flex justify-between font-medium text-muted-foreground">
               <dt>
                 Phí cam ({FEE_MODE_LABEL[order.feeMode].toLowerCase()}
                 {order.feeMode === "per_item" ? ` ${formatVnd(order.feeRate)}/món` : ""})
               </dt>
-              <dd>{formatVnd(order.feeAmount)}</dd>
+              <dd className="tabular-nums">{formatVnd(order.feeAmount)}</dd>
             </div>
           )}
           {order.fulfillment === "sg_ship" && (
-            <div className="flex justify-between text-muted-foreground">
+            <div className="flex justify-between font-medium text-muted-foreground">
               <dt>Phí ship</dt>
-              <dd>{order.shippingFee === null ? "Báo sau" : formatVnd(order.shippingFee)}</dd>
+              <dd className="tabular-nums">{order.shippingFee === null ? "Báo sau" : formatVnd(order.shippingFee)}</dd>
             </div>
           )}
-          <div className="flex justify-between text-base font-semibold">
+          <div className="flex justify-between text-base font-extrabold text-foreground">
             <dt>Tổng cộng</dt>
-            <dd className="text-primary">{formatVnd(order.total)}</dd>
+            <dd className="text-primary tabular-nums">{formatVnd(order.total)}</dd>
           </div>
           {order.paymentStatus === "unpaid" && order.paidAmount > 0 && (
-            <div className="flex justify-between font-medium text-destructive">
+            <div className="flex justify-between font-bold text-destructive">
               <dt>Đã thu {formatVnd(order.paidAmount)}, cần thu thêm</dt>
-              <dd>{formatVnd(order.total - order.paidAmount)}</dd>
+              <dd className="tabular-nums">{formatVnd(order.total - order.paidAmount)}</dd>
             </div>
           )}
         </dl>
@@ -155,14 +151,14 @@ export default function OrderDetailPage() {
       <Card className="flex flex-col gap-2 p-4 text-sm">
         <FulfillmentBadge fulfillment={order.fulfillment} />
         {order.fulfillment === "sg_ship" && (
-          <p className="whitespace-pre-wrap">
+          <p className="font-medium whitespace-pre-wrap text-foreground">
             {order.recipientName}, {order.recipientPhone}
             <br />
             {order.recipientAddress}
           </p>
         )}
-        {order.customerNote && <p className="rounded-xl bg-butter/60 px-3 py-2">Khách ghi: {order.customerNote}</p>}
-        {order.noteInternal && <p className="rounded-xl bg-muted px-3 py-2 whitespace-pre-wrap">Ghi chú nội bộ: {order.noteInternal}</p>}
+        {order.customerNote && <p className="rounded-xl bg-butter/70 px-3 py-2 font-medium text-foreground">Khách ghi: {order.customerNote}</p>}
+        {order.noteInternal && <p className="rounded-xl bg-muted px-3 py-2 font-medium whitespace-pre-wrap text-foreground">Ghi chú nội bộ: {order.noteInternal}</p>}
       </Card>
 
       <div className="grid grid-cols-2 gap-2">
@@ -172,20 +168,10 @@ export default function OrderDetailPage() {
         <Button variant="outline" onClick={() => copy(billLink(order), "Đã copy link bill")}>
           <LinkIcon /> Copy link bill
         </Button>
-        <Button asChild variant="outline">
-          <Link to={`/admin/orders/new?customerId=${order.customerId}`}>
-            <PlusIcon /> Đơn mới cho khách
-          </Link>
-        </Button>
-        {isOpen && order.items.length > 1 && (
-          <Button variant="outline" onClick={() => setSplitting(true)}>
-            <ScissorsIcon /> Tách món
-          </Button>
-        )}
         {!order.cancelledAt && (
           <Button
             variant="outline"
-            className="text-destructive"
+            className="col-span-2 text-destructive"
             disabled={changing}
             onClick={() => {
               if (confirm(`Huỷ đơn #${order.code}? Có thể khôi phục lại sau.`)) change(order, { cancelled: true }, `Đã huỷ ${tag}`);
@@ -197,13 +183,13 @@ export default function OrderDetailPage() {
       </div>
 
       <section className="flex flex-col gap-2">
-        <h2 className="text-base font-bold">Lịch sử</h2>
+        <h2 className="text-base font-extrabold text-foreground">Lịch sử</h2>
         <ol className="flex flex-col gap-3 border-l-2 pl-4">
           {order.events.map((e) => (
             <li key={e.id} className="relative text-sm">
               <span className="absolute top-1.5 -left-[1.3rem] size-2.5 rounded-full bg-primary" />
-              <p>{describeEvent(e)}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="font-semibold text-foreground">{describeEvent(e)}</p>
+              <p className="text-xs font-medium text-muted-foreground">
                 {formatTime(e.createdAt)}
                 {e.actor ? ` · ${e.actor}` : ""}
               </p>
@@ -211,8 +197,6 @@ export default function OrderDetailPage() {
           ))}
         </ol>
       </section>
-
-      <SplitDialog order={order} open={splitting} onOpenChange={setSplitting} />
     </div>
   );
 }
@@ -220,7 +204,7 @@ export default function OrderDetailPage() {
 function PaymentMethodSwitch({ method, disabled, onChange }: { method: PaymentMethod | null; disabled: boolean; onChange: (m: PaymentMethod) => void }) {
   return (
     <div className="flex items-center gap-2 text-sm">
-      <span className="text-muted-foreground">Hình thức:</span>
+      <span className="font-semibold text-muted-foreground">Hình thức:</span>
       <div className="inline-flex rounded-lg bg-muted p-0.5">
         {(["cash", "transfer"] as const).map((m) => (
           <button
@@ -228,67 +212,13 @@ function PaymentMethodSwitch({ method, disabled, onChange }: { method: PaymentMe
             type="button"
             disabled={disabled}
             onClick={() => m !== method && onChange(m)}
-            className={cn("rounded-md px-3 py-1 text-sm", m === method ? "bg-card font-medium shadow-sm" : "text-muted-foreground")}
+            className={cn("rounded-md px-3 py-1 text-sm", m === method ? "bg-card font-bold text-foreground shadow-sm" : "font-medium text-muted-foreground")}
           >
             {METHOD_LABEL[m]}
           </button>
         ))}
       </div>
     </div>
-  );
-}
-
-function SplitDialog({ order, open, onOpenChange }: { order: OrderDetail; open: boolean; onOpenChange: (v: boolean) => void }) {
-  const split = useSplitOrder();
-  const navigate = useNavigate();
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-
-  async function submit() {
-    try {
-      const res = await split.mutateAsync({ id: order.id, itemIds: [...selected] });
-      toast.success(`Đã tách sang đơn mới #${res.created.code}`);
-      onOpenChange(false);
-      setSelected(new Set());
-      navigate(`/admin/orders/${res.created.id}`);
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Tách món sang đơn mới</DialogTitle>
-          <DialogDescription>Dùng khi gộp nhầm hoặc khách muốn nhận làm 2 lần. Đơn mới cùng khách, cùng cách nhận hàng, "Chưa thu".</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col divide-y rounded-xl border">
-          {order.items.map((i) => (
-            <label key={i.id} className="flex items-center gap-3 p-3">
-              <input
-                type="checkbox"
-                className="size-5 accent-[var(--primary)]"
-                checked={selected.has(i.id)}
-                onChange={(e) => {
-                  const next = new Set(selected);
-                  e.target.checked ? next.add(i.id) : next.delete(i.id);
-                  setSelected(next);
-                }}
-              />
-              <span className="flex-1 text-sm">
-                {i.name} ×{i.quantity}
-              </span>
-              <span className="text-sm">{formatVnd(i.lineTotal)}</span>
-            </label>
-          ))}
-        </div>
-        <DialogFooter>
-          <Button onClick={submit} disabled={!selected.size || selected.size === order.items.length || split.isPending}>
-            Tách {selected.size} món
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

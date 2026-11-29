@@ -1,19 +1,23 @@
 import { BanknoteIcon, CheckIcon, ChevronRightIcon, LandmarkIcon, RotateCcwIcon, Undo2Icon, XIcon } from "lucide-react";
-import { METHOD_LABEL, type OrderStatus, STATUS_SHORT } from "@shared/constants";
+import { useEffect, useState } from "react";
+import { METHOD_LABEL, type OrderStatus, type PaymentMethod, STATUS_SHORT } from "@shared/constants";
 import type { OrderSummary } from "@shared/types";
 import { Button } from "@/components/ui/button";
 import { formatVnd } from "@/lib/format";
 import { useChangeOrderState } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-const NEXT: Partial<Record<OrderStatus, OrderStatus>> = { preparing: "ready", ready: "delivered" };
 const PREV: Partial<Record<OrderStatus, OrderStatus>> = { preparing: "pending", ready: "preparing", delivered: "ready" };
-const NEXT_LABEL: Partial<Record<OrderStatus, string>> = { preparing: "Đủ hàng", ready: "Đã giao" };
 
-/** Nút 1 chạm: xác nhận / chuyển bước tiếp theo + đánh dấu đã thu (TM/CK). Mỗi thao tác đều có Hoàn tác. */
+/** Nút 1 chạm: xác nhận / chuyển bước tiếp theo; thu tiền ở bước cuối (Đã giao). Mỗi thao tác đều có Hoàn tác. */
 export function OrderQuickActions({ order, showBack = false, className }: { order: OrderSummary; showBack?: boolean; className?: string }) {
   const { change, isPending } = useChangeOrderState();
+  const [method, setMethod] = useState<PaymentMethod | null>(null);
   const tag = `#${order.code} ${order.socialName}`;
+
+  useEffect(() => {
+    setMethod(null);
+  }, [order.id, order.status, order.paymentStatus]);
 
   if (order.cancelledAt !== null) {
     return (
@@ -39,26 +43,122 @@ export function OrderQuickActions({ order, showBack = false, className }: { orde
     );
   }
 
-  const next = NEXT[order.status];
   const prev = PREV[order.status];
+
+  if (order.status === "preparing") {
+    return (
+      <div className={cn("flex flex-wrap gap-2", className)}>
+        {showBack && prev && (
+          <Button size="sm" variant="outline" disabled={isPending} onClick={() => change(order, { status: prev }, `${tag}: về "${STATUS_SHORT[prev]}"`)}>
+            <Undo2Icon /> Về "{STATUS_SHORT[prev]}"
+          </Button>
+        )}
+        <Button size="sm" disabled={isPending} onClick={() => change(order, { status: "ready" }, `${tag}: ${STATUS_SHORT.ready}`)}>
+          Đủ hàng <ChevronRightIcon />
+        </Button>
+      </div>
+    );
+  }
+
+  if (order.status === "ready") {
+    if (order.paymentStatus === "paid") {
+      return (
+        <div className={cn("flex flex-wrap items-center gap-2", className)}>
+          {showBack && prev && (
+            <Button size="sm" variant="outline" disabled={isPending} onClick={() => change(order, { status: prev }, `${tag}: về "${STATUS_SHORT[prev]}"`)}>
+              <Undo2Icon /> Về "{STATUS_SHORT[prev]}"
+            </Button>
+          )}
+          <span className="inline-flex items-center gap-1 rounded-full border-2 border-success/50 bg-mint px-2.5 py-1 text-xs font-bold text-success">
+            <CheckIcon className="size-3.5" strokeWidth={3} />
+            Đã thu trước{order.paymentMethod ? ` (${METHOD_LABEL[order.paymentMethod]})` : ""}
+          </span>
+          <Button size="sm" variant="success" disabled={isPending} onClick={() => change(order, { status: "delivered" }, `${tag}: ${STATUS_SHORT.delivered}`)}>
+            Đã giao <ChevronRightIcon />
+          </Button>
+        </div>
+      );
+    }
+
+    return (
+      <div className={cn("flex w-full flex-col gap-2 rounded-xl border-2 border-border bg-muted/40 p-2.5", className)}>
+        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Hình thức thanh toán khi giao">
+          <span className="text-xs font-bold text-foreground">Thu tiền khi giao:</span>
+          {(["cash", "transfer"] as const).map((m) => {
+            const active = method === m;
+            return (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={isPending}
+                onClick={() => setMethod(active ? null : m)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-bold transition-colors",
+                  active ? "border-primary bg-pink text-foreground" : "border-border bg-card text-foreground hover:bg-accent",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-3.5 items-center justify-center rounded-sm border",
+                    active ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card",
+                  )}
+                >
+                  {active && <CheckIcon className="size-2.5" strokeWidth={3} />}
+                </span>
+                {m === "cash" ? <BanknoteIcon className="size-3.5" /> : <LandmarkIcon className="size-3.5" />}
+                {METHOD_LABEL[m]}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {showBack && prev && (
+            <Button size="sm" variant="outline" disabled={isPending} onClick={() => change(order, { status: prev }, `${tag}: về "${STATUS_SHORT[prev]}"`)}>
+              <Undo2Icon /> Về "{STATUS_SHORT[prev]}"
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="success"
+            disabled={isPending || !method}
+            onClick={() => {
+              if (!method) return;
+              change(
+                order,
+                { status: "delivered", paymentStatus: "paid", paymentMethod: method },
+                `${tag}: Đã giao · Đã thu ${METHOD_LABEL[method]} (${formatVnd(order.total)})`,
+              );
+            }}
+          >
+            Đã giao <ChevronRightIcon />
+          </Button>
+          {!method && <span className="text-xs font-medium text-muted-foreground">Tick Tiền mặt hoặc Chuyển khoản</span>}
+        </div>
+      </div>
+    );
+  }
+
+  // order.status === "delivered"
   return (
-    <div className={cn("flex flex-wrap gap-2", className)}>
+    <div className={cn("flex flex-wrap items-center gap-2", className)}>
       {showBack && prev && (
         <Button size="sm" variant="outline" disabled={isPending} onClick={() => change(order, { status: prev }, `${tag}: về "${STATUS_SHORT[prev]}"`)}>
           <Undo2Icon /> Về "{STATUS_SHORT[prev]}"
         </Button>
       )}
-      {next && (
+      {order.paymentStatus === "paid" ? (
         <Button
           size="sm"
-          variant={next === "ready" ? "default" : "success"}
+          variant="ghost"
+          className="text-muted-foreground"
           disabled={isPending}
-          onClick={() => change(order, { status: next }, `${tag}: ${STATUS_SHORT[next]}`)}
+          onClick={() => change(order, { paymentStatus: "unpaid" }, `${tag}: chuyển về Chưa thu`)}
         >
-          {NEXT_LABEL[order.status]} <ChevronRightIcon />
+          Bỏ đánh dấu đã thu{order.paymentMethod ? ` (${METHOD_LABEL[order.paymentMethod]})` : ""}
         </Button>
-      )}
-      {order.paymentStatus === "unpaid" ? (
+      ) : (
         <>
           <Button
             size="sm"
@@ -77,16 +177,6 @@ export function OrderQuickActions({ order, showBack = false, className }: { orde
             <LandmarkIcon /> Thu CK
           </Button>
         </>
-      ) : (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-muted-foreground"
-          disabled={isPending}
-          onClick={() => change(order, { paymentStatus: "unpaid" }, `${tag}: chuyển về Chưa thu`)}
-        >
-          Bỏ đánh dấu đã thu{order.paymentMethod ? ` (${METHOD_LABEL[order.paymentMethod]})` : ""}
-        </Button>
       )}
     </div>
   );

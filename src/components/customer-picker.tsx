@@ -27,7 +27,7 @@ export function CustomerPicker({ onSelect }: { onSelect: (c: CustomerWithOpenOrd
       </div>
 
       {exact && (
-        <p className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs">
+        <p className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs font-medium text-foreground">
           <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
           Đã có khách tên "{exact.socialName}". Nếu đúng người thì chọn bên dưới; nếu là người khác, bấm "Tạo khách mới" và đặt tên phân biệt.
         </p>
@@ -40,8 +40,8 @@ export function CustomerPicker({ onSelect }: { onSelect: (c: CustomerWithOpenOrd
               <UserIcon className="size-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className={cn("truncate font-medium", c.id === exact?.id && "text-primary")}>{c.socialName}</p>
-              <p className="truncate text-xs text-muted-foreground">
+              <p className={cn("truncate font-bold text-foreground", c.id === exact?.id && "text-primary")}>{c.socialName}</p>
+              <p className="truncate text-xs font-medium text-muted-foreground">
                 {c.platform ? `${PLATFORM_LABEL[c.platform]} · ` : ""}
                 {c.orderCount} đơn{c.note ? ` · ${c.note}` : ""}
               </p>
@@ -49,7 +49,7 @@ export function CustomerPicker({ onSelect }: { onSelect: (c: CustomerWithOpenOrd
             {c.openOrders.length > 0 && <Badge variant="preparing">{c.openOrders.length} đơn đang mở</Badge>}
           </button>
         ))}
-        {data && !data.length && <p className="px-3 py-4 text-center text-sm text-muted-foreground">{q ? "Chưa có khách tên này" : "Chưa có khách nào"}</p>}
+        {data && !data.length && <p className="px-3 py-4 text-center text-sm font-medium text-muted-foreground">{q ? "Chưa có khách tên này" : "Chưa có khách nào"}</p>}
       </div>
 
       <Button type="button" variant="outline" onClick={() => setCreating(true)}>
@@ -83,26 +83,26 @@ export function MergePrompt({
       <div className="flex gap-2">
         <AlertTriangleIcon className="mt-0.5 size-5 shrink-0 text-warning" />
         <div>
-          <p className="font-semibold">{customer.socialName} đang có đơn chưa giao</p>
-          <p className="text-sm text-muted-foreground">Khách đặt thêm? Thêm món vào đơn cũ để khách nhận 1 lần, hoặc tạo đơn riêng.</p>
+          <p className="font-bold text-foreground">{customer.socialName} đang có đơn chưa giao</p>
+          <p className="text-sm font-medium text-muted-foreground">Khách đặt thêm? Thêm món vào đơn cũ để khách nhận 1 lần, hoặc tạo đơn riêng.</p>
         </div>
       </div>
       {customer.openOrders.map((o) => (
         <div key={o.id} className="flex flex-col gap-2 rounded-lg border bg-card p-3">
           <div className="flex items-center justify-between gap-2 text-sm">
-            <span className="font-medium">
+            <span className="font-bold text-foreground">
               #{o.code}, {STATUS_SHORT[o.status].toLowerCase()}
             </span>
-            <span>
-              {o.itemCount} món, <b>{formatVnd(o.total)}</b>
+            <span className="font-medium text-foreground">
+              {o.itemCount} món, <b className="font-extrabold">{formatVnd(o.total)}</b>
             </span>
           </div>
           {o.paymentStatus === "paid" && (
-            <p className="text-xs text-destructive">
+            <p className="text-xs font-semibold text-destructive">
               Đơn này đã thu {formatVnd(o.paidAmount)}. Thêm món sẽ chuyển về "Chưa thu" và phải thu thêm phần chênh lệch.
             </p>
           )}
-          {o.status === "ready" && <p className="text-xs text-muted-foreground">Đơn đã đủ hàng, thêm món sẽ chuyển về "Đã tiếp nhận".</p>}
+          {o.status === "ready" && <p className="text-xs font-medium text-muted-foreground">Đơn đã đủ hàng, thêm món sẽ chuyển về "Đã tiếp nhận".</p>}
           <Button type="button" size="sm" variant={o.paymentStatus === "paid" ? "outline" : "default"} onClick={() => onMerge(o.id)}>
             Thêm món vào đơn #{o.code}
           </Button>

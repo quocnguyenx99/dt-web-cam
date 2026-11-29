@@ -1,6 +1,6 @@
 // Tạo dữ liệu mẫu cho database LOCAL qua API của dev server.
 // Cách dùng: npm run dev (cửa sổ khác) → npm run db:seed [-- http://localhost:5173] [--force]
-// Tạo 2 đợt: "Fanmeeting Sài Gòn" (đã đóng) và "Concert Hà Nội" (đang nhận đơn): đơn shop tạo, đơn khách tự đặt, nhập hàng 2 nơi.
+// Tạo 2 đợt mẫu: "Đợt thử nghiệm 1" (đã đóng) và "ATVNCG2026 (mẫu)" (đang nhận đơn): đơn shop tạo, đơn khách tự đặt, nhập hàng 2 nơi.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -220,23 +220,23 @@ async function createProducts(campaignId, list, ids) {
 }
 
 const oldCampaign = await call("POST", "/api/campaigns", {
-  name: "Fanmeeting Sài Gòn 9/2026",
+  name: "Đợt thử nghiệm 1",
   isOpen: false,
-  pickupNote: "Sảnh B nhà thi đấu Phú Thọ",
+  pickupNote: "Điểm hẹn mẫu 1",
   pickupTimeNote: "15:00 đến 18:00",
 });
 const oldIds = {};
 await createProducts(oldCampaign.id, OLD_PRODUCTS, oldIds);
 
 const campaign = await call("POST", "/api/campaigns", {
-  name: "Concert Hà Nội 22/11",
+  name: "ATVNCG2026 (mẫu)",
   isOpen: true,
   copyFromCampaignId: oldCampaign.id,
-  pickupNote: "Cổng số 3 sân Mỹ Đình, bạn mặc áo cam cầm bảng tên shop",
-  pickupTimeNote: "13:00 đến 18:30 ngày 22/11",
+  pickupNote: "Cổng sự kiện, bạn mặc áo cam cầm bảng tên shop",
+  pickupTimeNote: "15:00 đến 18:00",
   pickupImageKey: await upload("pickup", 25, "circle"),
-  pickupLat: 21.0206,
-  pickupLng: 105.764,
+  pickupLat: 10.7769,
+  pickupLng: 106.7009,
 });
 // Món sao chép sang đợt mới có id mới: khớp theo tên + biến thể
 const ids = {};

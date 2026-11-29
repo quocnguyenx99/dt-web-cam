@@ -82,8 +82,8 @@ export default function CampaignsPage() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold">Đợt bán</h1>
-          <p className="text-sm text-muted-foreground">Mỗi concert là một đợt, có danh sách món và điểm nhận hàng riêng.</p>
+          <h1 className="text-xl font-extrabold text-foreground">Đợt bán</h1>
+          <p className="text-sm font-medium text-muted-foreground">Mỗi concert là một đợt, có danh sách món và điểm nhận hàng riêng.</p>
         </div>
         <Button onClick={() => setEditing("new")}>
           <PlusIcon /> Tạo đợt
@@ -94,8 +94,8 @@ export default function CampaignsPage() {
         <Skeleton className="h-40" />
       ) : !campaigns.length ? (
         <Card className="flex flex-col items-center gap-3 p-8 text-center">
-          <p className="font-semibold">Chưa có đợt bán nào</p>
-          <p className="text-sm text-muted-foreground">Tạo đợt đầu tiên (ví dụ "ATVNCG2026") rồi thêm món để khách đặt hàng.</p>
+          <p className="font-bold text-foreground">Chưa có đợt bán nào</p>
+          <p className="text-sm font-medium text-muted-foreground">Tạo đợt đầu tiên (ví dụ "ATVNCG2026") rồi thêm món để khách đặt hàng.</p>
           <Button onClick={() => setEditing("new")}>
             <PlusIcon /> Tạo đợt
           </Button>
@@ -108,16 +108,16 @@ export default function CampaignsPage() {
             const thumbKey = c.pickupPhotos[0]?.imageKey ?? c.pickupImageKey;
             const photoCount = c.pickupPhotos.length || (c.pickupImageKey ? 1 : 0);
             return (
-              <Card key={c.id} className={cn("flex flex-col gap-3 p-4", isCurrent && "border-2 border-primary/40")}>
+              <Card key={c.id} className={cn("flex flex-col gap-3 p-4", isCurrent && "border-2 border-primary/50")}>
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-bold">{c.name}</h2>
+                      <h2 className="text-lg font-extrabold text-foreground">{c.name}</h2>
                       {c.isOpen ? <Badge variant="ready">Đang nhận đơn</Badge> : <Badge variant="outline">Đã đóng</Badge>}
                       {isCurrent && <Badge variant="place">Đang xem</Badge>}
                     </div>
-                    <p className="text-sm text-muted-foreground">
-                      {c.productCount} món, {c.orderCount} đơn. Tạo {formatDate(c.createdAt)}
+                    <p className="text-sm font-semibold text-muted-foreground">
+                      {c.productCount} món, {c.orderCount} đơn · Tạo {formatDate(c.createdAt)}
                     </p>
                   </div>
                   {thumbKey && (
@@ -135,19 +135,19 @@ export default function CampaignsPage() {
                   <MapPinIcon className="mt-0.5 size-4 shrink-0 text-primary" />
                   {c.pickupNote || link || photoCount > 0 ? (
                     <div className="min-w-0">
-                      {c.pickupNote && <p className="line-clamp-2">{c.pickupNote}</p>}
-                      {c.pickupTimeNote && <p className="text-xs text-muted-foreground">{c.pickupTimeNote}</p>}
-                      {photoCount > 0 && <p className="text-xs text-muted-foreground">{photoCount} ảnh điểm nhận</p>}
+                      {c.pickupNote && <p className="line-clamp-2 font-medium text-foreground">{c.pickupNote}</p>}
+                      {c.pickupTimeNote && <p className="text-xs font-medium text-muted-foreground">{c.pickupTimeNote}</p>}
+                      {photoCount > 0 && <p className="text-xs font-medium text-muted-foreground">{photoCount} ảnh điểm nhận</p>}
                       {link ? (
-                        <a href={link} target="_blank" rel="noreferrer" className="text-xs font-semibold text-primary">
+                        <a href={link} target="_blank" rel="noreferrer" className="text-xs font-bold text-primary">
                           Xem trên Google Maps
                         </a>
                       ) : (
-                        <p className="text-xs text-muted-foreground">Chưa ghim vị trí</p>
+                        <p className="text-xs font-medium text-muted-foreground">Chưa ghim vị trí</p>
                       )}
                     </div>
                   ) : (
-                    <p className="text-muted-foreground">Chưa có điểm nhận hàng</p>
+                    <p className="font-medium text-muted-foreground">Chưa có điểm nhận hàng</p>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -317,9 +317,9 @@ function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWi
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="admin-shell max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{campaign ? `Sửa đợt ${campaign.name}` : "Tạo đợt bán"}</DialogTitle>
+          <DialogTitle className="font-bold text-foreground">{campaign ? `Sửa đợt ${campaign.name}` : "Tạo đợt bán"}</DialogTitle>
           <DialogDescription>Điểm nhận hàng và các ảnh chụp hiện ở trang "Nơi nhận hàng" cho khách.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
@@ -340,13 +340,13 @@ function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWi
               </NativeSelect>
             </div>
           )}
-          <label className="flex items-center gap-2 text-sm font-semibold">
+          <label className="flex items-center gap-2 text-sm font-bold text-foreground">
             <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={isOpen} onChange={(e) => setIsOpen(e.target.checked)} />
             Đang nhận đơn (khách đặt được trên web)
           </label>
 
           <fieldset className="flex flex-col gap-3 rounded-2xl border-2 border-dashed p-3">
-            <legend className="px-1 font-display font-bold">Nơi nhận hàng tại concert</legend>
+            <legend className="px-1 font-display font-bold text-foreground">Nơi nhận hàng tại concert</legend>
 
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -356,7 +356,7 @@ function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWi
                 <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={uploading}>
                   <ImageIcon /> {uploading ? "Đang tải…" : "Chọn nhiều ảnh"}
                 </Button>
-                <span className="text-xs text-muted-foreground">{photos.length} ảnh</span>
+                <span className="text-xs font-medium text-muted-foreground">{photos.length} ảnh</span>
               </div>
               <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onPickFiles} />
               <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={onPickFiles} />
@@ -436,20 +436,20 @@ function CampaignDialog({ campaign, campaigns, onClose }: { campaign: CampaignWi
                 maxLength={500}
               />
               {coords ? (
-                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <MapPinIcon className="size-3.5 text-primary" />
                   <span className="tabular-nums">
                     {coords.lat}, {coords.lng}
                   </span>
-                  <a href={`https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`} target="_blank" rel="noreferrer" className="font-semibold text-primary">
+                  <a href={`https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`} target="_blank" rel="noreferrer" className="font-bold text-primary">
                     Kiểm tra
                   </a>
-                  <button type="button" onClick={() => setCoords(null)} className="ml-auto font-semibold">
+                  <button type="button" onClick={() => setCoords(null)} className="ml-auto font-bold">
                     Bỏ ghim
                   </button>
                 </p>
               ) : mapsUrl ? (
-                <p className="text-xs text-muted-foreground">Không đọc được toạ độ từ link rút gọn. Khách vẫn mở được link, nhưng trang sẽ không có bản đồ xem trước.</p>
+                <p className="text-xs font-medium text-muted-foreground">Không đọc được toạ độ từ link rút gọn. Khách vẫn mở được link, nhưng trang sẽ không có bản đồ xem trước.</p>
               ) : null}
             </div>
           </fieldset>

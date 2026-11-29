@@ -131,6 +131,32 @@
     outline: 2px solid var(--action-strong);
     outline-offset: 3px;
   }
+  /* Admin high-contrast scope: keeps strawberry-milk pink concept while meeting WCAG AA (>= 4.5:1) */
+  .admin-shell {
+    --foreground: #111111;
+    --card-foreground: #111111;
+    --popover-foreground: #111111;
+    --primary: #b52e5c;
+    --primary-foreground: #ffffff;
+    --secondary-foreground: #2f1f6b;
+    --muted-foreground: #262626;
+    --accent: #ffe6ef;
+    --accent-foreground: #111111;
+    --destructive: #b91c1c;
+    --border: #e5c6c3;
+    --input: #bfa5aa;
+    --ring: #b52e5c;
+    --success: #166534;
+    --warning: #713f12;
+    --info: #3b288f;
+    --plum: #111111;
+    color: var(--foreground);
+  }
+  .admin-shell input::placeholder,
+  .admin-shell textarea::placeholder {
+    color: #4a4a4a;
+    opacity: 1;
+  }
 }
 
 /* Bill dạng phiếu: mép trên/dưới răng cưa như giấy in nhiệt. */

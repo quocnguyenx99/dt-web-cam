@@ -21,7 +21,7 @@ export default function CustomerDetailPage() {
   const [editing, setEditing] = useState(false);
 
   if (isPending) return <Skeleton className="h-60" />;
-  if (!data) return <p className="py-10 text-center text-muted-foreground">Không tìm thấy khách hàng</p>;
+  if (!data) return <p className="py-10 text-center font-medium text-muted-foreground">Không tìm thấy khách hàng</p>;
   const { customer, orders } = data;
   const unpaidTotal = orders.filter((o) => !o.cancelledAt && o.paymentStatus === "unpaid").reduce((s, o) => s + o.total - o.paidAmount, 0);
 
@@ -51,17 +51,17 @@ export default function CustomerDetailPage() {
         <Button variant="ghost" size="icon-sm" onClick={() => navigate(-1)} aria-label="Quay lại">
           <ArrowLeftIcon />
         </Button>
-        <h1 className="flex-1 truncate text-lg font-bold">{customer.socialName}</h1>
+        <h1 className="flex-1 truncate text-xl font-extrabold text-foreground">{customer.socialName}</h1>
         <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
           <PencilIcon /> Sửa
         </Button>
       </div>
 
       <Card className="flex flex-col gap-2 p-4 text-sm">
-        {customer.platform && <p>Nền tảng: {PLATFORM_LABEL[customer.platform]}</p>}
-        {customer.note && <p className="whitespace-pre-wrap text-muted-foreground">{customer.note}</p>}
-        <p>
-          {orders.length} đơn · Còn phải thu: <b className="text-destructive">{formatVnd(unpaidTotal)}</b>
+        {customer.platform && <p className="font-medium text-foreground">Nền tảng: {PLATFORM_LABEL[customer.platform]}</p>}
+        {customer.note && <p className="whitespace-pre-wrap font-medium text-muted-foreground">{customer.note}</p>}
+        <p className="font-medium text-foreground">
+          {orders.length} đơn · Còn phải thu: <b className="font-extrabold text-destructive tabular-nums">{formatVnd(unpaidTotal)}</b>
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button asChild size="sm">
@@ -85,8 +85,8 @@ export default function CustomerDetailPage() {
           <Link key={o.id} to={`/admin/orders/${o.id}`}>
             <Card className="flex items-center justify-between gap-3 p-3 hover:bg-accent/50">
               <div className="flex flex-col gap-1">
-                <p className="font-medium">
-                  #{o.code} <span className="text-xs font-normal text-muted-foreground">· {formatTime(o.createdAt)}</span>
+                <p className="font-bold text-foreground">
+                  <span className="text-primary">#{o.code}</span> <span className="text-xs font-medium text-muted-foreground">· {formatTime(o.createdAt)}</span>
                 </p>
                 <div className="flex flex-wrap gap-1">
                   <StatusBadge order={o} />
@@ -94,8 +94,8 @@ export default function CustomerDetailPage() {
                 </div>
               </div>
               <div className="text-right">
-                <p className="font-semibold">{formatVnd(o.total)}</p>
-                <p className="text-xs text-muted-foreground">{o.itemCount} món</p>
+                <p className="font-extrabold text-foreground tabular-nums">{formatVnd(o.total)}</p>
+                <p className="text-xs font-semibold text-muted-foreground">{o.itemCount} món</p>
               </div>
             </Card>
           </Link>

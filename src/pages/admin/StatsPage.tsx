@@ -1,75 +1,46 @@
-import { endOfDay, startOfDay, subDays } from "date-fns";
 import { useState } from "react";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentCampaign } from "@/lib/campaign";
 import { formatVnd } from "@/lib/format";
-import { useStats } from "@/lib/queries";
+import { type StatsWhere, useStats } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-type Preset = "today" | "7d" | "30d" | "all" | "custom";
-
-const PRESETS: { value: Preset; label: string }[] = [
-  { value: "all", label: "Cả đợt" },
-  { value: "today", label: "Hôm nay" },
-  { value: "7d", label: "7 ngày" },
-  { value: "30d", label: "30 ngày" },
-  { value: "custom", label: "Tuỳ chọn" },
+const WHERE_FILTERS: { value: StatsWhere; label: string }[] = [
+  { value: "all", label: "Tất cả" },
+  { value: "concert_day3", label: "Concert Day 3" },
+  { value: "concert_day4", label: "Concert Day 4" },
+  { value: "sg", label: "Sài Gòn" },
 ];
-
-function rangeOf(preset: Preset, from: string, to: string): { from?: number; to?: number } {
-  const now = new Date();
-  switch (preset) {
-    case "today":
-      return { from: startOfDay(now).getTime() };
-    case "7d":
-      return { from: startOfDay(subDays(now, 6)).getTime() };
-    case "30d":
-      return { from: startOfDay(subDays(now, 29)).getTime() };
-    case "custom":
-      return {
-        from: from ? startOfDay(new Date(from)).getTime() : undefined,
-        to: to ? endOfDay(new Date(to)).getTime() : undefined,
-      };
-    default:
-      return {};
-  }
-}
 
 export default function StatsPage() {
   const { campaign } = useCurrentCampaign();
-  const [preset, setPreset] = useState<Preset>("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const { data, isPending, isPlaceholderData } = useStats({ ...rangeOf(preset, from, to), campaignId: campaign?.id });
+  const [where, setWhere] = useState<StatsWhere>("all");
+  const { data, isPending, isPlaceholderData } = useStats({ campaignId: campaign?.id, where });
 
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-xl font-bold">Tổng kết</h1>
-        <p className="text-sm text-muted-foreground">{campaign?.name}</p>
+        <h1 className="text-xl font-extrabold text-foreground">Tổng kết</h1>
+        <p className="text-sm font-semibold text-muted-foreground">{campaign?.name}</p>
       </div>
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
-        {PRESETS.map((p) => (
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc theo nơi nhận">
+        {WHERE_FILTERS.map((w) => (
           <button
-            key={p.value}
+            key={w.value}
             type="button"
-            onClick={() => setPreset(p.value)}
-            aria-pressed={preset === p.value}
-            className={cn("shrink-0 rounded-full border-2 px-3 py-1 text-sm font-semibold", preset === p.value ? "border-plum bg-plum text-white" : "bg-card")}
+            onClick={() => setWhere(w.value)}
+            aria-pressed={where === w.value}
+            className={cn(
+              "rounded-full border-2 px-3 py-1 text-xs font-bold",
+              where === w.value ? "border-plum bg-plum text-white" : "border-border bg-card text-foreground",
+            )}
           >
-            {p.label}
+            {w.label}
           </button>
         ))}
       </div>
-      {preset === "custom" && (
-        <div className="grid grid-cols-2 gap-2">
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Từ ngày" />
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Đến ngày" />
-        </div>
-      )}
-      <p className="text-xs text-muted-foreground">Tính theo ngày tạo đơn, chỉ gồm đơn đã xác nhận, không gồm đơn huỷ.</p>
+      <p className="text-xs font-medium text-muted-foreground">Chỉ gồm đơn đã xác nhận trong đợt đang chọn, không gồm đơn huỷ.</p>
 
       {isPending || !data ? (
         <Skeleton className="h-60" />
@@ -93,14 +64,14 @@ export default function StatsPage() {
           )}
 
           <Card className="flex flex-col gap-2 p-4 text-sm">
-            <p className="font-semibold">Thu tiền</p>
+            <p className="font-bold text-foreground">Thu tiền</p>
             <Row label="Đã thu tiền mặt" value={formatVnd(data.paidCash)} />
             <Row label="Đã thu chuyển khoản" value={formatVnd(data.paidTransfer)} />
-            <Row label={`Chưa thu (${data.unpaidCount} đơn)`} value={formatVnd(data.unpaid)} className="font-semibold text-destructive" />
+            <Row label={`Chưa thu (${data.unpaidCount} đơn)`} value={formatVnd(data.unpaid)} className="font-bold text-destructive" />
           </Card>
 
           <Card className="flex flex-col gap-2 p-4 text-sm">
-            <p className="font-semibold">Tiến độ</p>
+            <p className="font-bold text-foreground">Tiến độ</p>
             <Row label="Chờ xác nhận" value={String(data.byStatus.pending)} />
             <Row label="Đã tiếp nhận" value={String(data.byStatus.preparing)} />
             <Row label="Đã đủ hàng" value={String(data.byStatus.ready)} />
@@ -114,19 +85,19 @@ export default function StatsPage() {
 
 function Stat({ label, value, sub, highlight }: { label: string; value: string; sub?: string; highlight?: boolean }) {
   return (
-    <Card className={cn("flex flex-col gap-1 p-4", highlight && "border-primary/40 bg-pink")}>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn("font-display text-xl font-bold tabular-nums", highlight && "text-primary")}>{value}</p>
-      {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
+    <Card className={cn("flex flex-col gap-1 p-4", highlight && "border-2 border-primary/50 bg-pink")}>
+      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+      <p className={cn("font-display text-xl font-extrabold text-foreground tabular-nums", highlight && "text-primary")}>{value}</p>
+      {sub && <p className="text-xs font-medium text-muted-foreground">{sub}</p>}
     </Card>
   );
 }
 
 function Row({ label, value, className }: { label: string; value: string; className?: string }) {
   return (
-    <div className={cn("flex justify-between", className)}>
-      <span>{label}</span>
-      <span className="tabular-nums">{value}</span>
+    <div className={cn("flex justify-between text-foreground", className)}>
+      <span className="font-medium">{label}</span>
+      <span className="font-bold tabular-nums">{value}</span>
     </div>
   );
 }

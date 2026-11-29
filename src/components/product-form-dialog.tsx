@@ -83,9 +83,9 @@ export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Prop
   const errors = form.formState.errors;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="admin-shell">
         <DialogHeader>
-          <DialogTitle>{product ? "Sửa sản phẩm" : "Thêm sản phẩm"}</DialogTitle>
+          <DialogTitle className="font-bold text-foreground">{product ? "Sửa sản phẩm" : "Thêm sản phẩm"}</DialogTitle>
           <DialogDescription>Ảnh không bắt buộc – không có ảnh sẽ hiện tên sản phẩm.</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
@@ -111,13 +111,13 @@ export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Prop
           <div className="grid gap-1.5">
             <Label htmlFor="p-name">Tên sản phẩm *</Label>
             <Input id="p-name" autoComplete="off" {...form.register("name")} aria-invalid={!!errors.name} />
-            {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+            {errors.name && <p className="text-xs font-medium text-destructive">{errors.name.message}</p>}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="p-price">Giá bán (đ) *</Label>
               <Input id="p-price" type="number" inputMode="numeric" min={0} step={1000} {...form.register("price")} aria-invalid={!!errors.price} />
-              {errors.price && <p className="text-xs text-destructive">{errors.price.message}</p>}
+              {errors.price && <p className="text-xs font-medium text-destructive">{errors.price.message}</p>}
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="p-kind">Loại sản phẩm</Label>
@@ -145,14 +145,20 @@ export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Prop
               <Input id="p-variant" autoComplete="off" placeholder="Màu, mẫu…" {...form.register("variant")} />
             </div>
           </div>
-          <div className="flex flex-col gap-2">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 accent-[var(--primary)]" {...form.register("isActive")} />
-              Đang bán (hiện khi tạo đơn)
+          <div className="flex flex-col gap-3 rounded-xl border-2 border-border bg-muted/40 p-3">
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" {...form.register("isActive")} />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-sm font-bold text-foreground">Đang mở bán (hiển thị)</span>
+                <span className="text-xs text-muted-foreground">Bỏ tick: ẩn khỏi trang đặt hàng của khách và form tạo đơn của shop.</span>
+              </span>
             </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 accent-[var(--primary)]" {...form.register("soldOut")} />
-              Sold out (đã đặt hết)
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" {...form.register("soldOut")} />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-sm font-bold text-foreground">Hết hàng (Sold out)</span>
+                <span className="text-xs text-muted-foreground">Khách vẫn thấy món với nhãn Sold out nhưng không đặt được; admin vẫn chọn tạo đơn được.</span>
+              </span>
             </label>
           </div>
 

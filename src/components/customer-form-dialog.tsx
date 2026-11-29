@@ -55,9 +55,9 @@ export function CustomerFormDialog({ open, onOpenChange, customer, initialName =
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="admin-shell">
         <DialogHeader>
-          <DialogTitle>{customer ? "Sửa khách hàng" : "Khách hàng mới"}</DialogTitle>
+          <DialogTitle className="font-bold text-foreground">{customer ? "Sửa khách hàng" : "Khách hàng mới"}</DialogTitle>
           <DialogDescription>Khách sẽ tra cứu đơn bằng đúng social name này (không phân biệt dấu, hoa thường).</DialogDescription>
         </DialogHeader>
 
@@ -66,7 +66,7 @@ export function CustomerFormDialog({ open, onOpenChange, customer, initialName =
             <div className="flex gap-2">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
               <div>
-                <p className="font-medium">Đã có khách tên "{duplicate.socialName}"</p>
+                <p className="font-bold text-foreground">Đã có khách tên "{duplicate.socialName}"</p>
                 <p className="text-muted-foreground">
                   {duplicate.platform ? `${PLATFORM_LABEL[duplicate.platform]} · ` : ""}
                   {duplicate.orderCount} đơn · tạo {formatAgo(duplicate.createdAt)}

@@ -20,7 +20,7 @@ export default function CustomersPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold">Khách hàng</h1>
+        <h1 className="text-xl font-extrabold text-foreground">Khách hàng</h1>
         <Button onClick={() => setCreating(true)}>
           <PlusIcon /> Thêm
         </Button>
@@ -40,8 +40,8 @@ export default function CustomersPage() {
                 <UserIcon className="size-4" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{c.socialName}</p>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="truncate font-bold text-foreground">{c.socialName}</p>
+                <p className="truncate text-xs font-medium text-muted-foreground">
                   {c.platform ? `${PLATFORM_LABEL[c.platform]} · ` : ""}
                   {c.orderCount} đơn{c.note ? ` · ${c.note}` : ""}
                 </p>
@@ -49,7 +49,7 @@ export default function CustomersPage() {
               {c.openOrders.length > 0 && <Badge variant="preparing">{c.openOrders.length} đang mở</Badge>}
             </Link>
           ))}
-          {!data?.length && <p className="p-6 text-center text-sm text-muted-foreground">{q ? "Không tìm thấy khách" : "Chưa có khách hàng"}</p>}
+          {!data?.length && <p className="p-6 text-center text-sm font-medium text-muted-foreground">{q ? "Không tìm thấy khách" : "Chưa có khách hàng"}</p>}
         </Card>
       )}
 

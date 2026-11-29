@@ -245,15 +245,6 @@ export function useUpdateOrder() {
   });
 }
 
-export function useSplitOrder() {
-  const invalidate = useInvalidateOrders();
-  return useMutation({
-    mutationFn: ({ id, itemIds }: { id: number; itemIds: number[] }) =>
-      api<{ original: OrderDetail; created: OrderDetail }>(`/api/orders/${id}/split`, { method: "POST", json: { itemIds } }),
-    onSuccess: invalidate,
-  });
-}
-
 export type StateSnapshot = Pick<OrderSummary, "id" | "status" | "paymentStatus" | "paymentMethod" | "cancelledAt">;
 
 /** Tính thao tác ngược để nút "Hoàn tác" đưa đơn về đúng trạng thái trước đó. */
@@ -305,13 +296,14 @@ export function useChangeOrderState() {
 }
 
 // ---------- Stats ----------
-export function useStats(range: { from?: number; to?: number; campaignId?: number }) {
+export type StatsWhere = "all" | "concert_day3" | "concert_day4" | "sg";
+
+export function useStats(params: { campaignId?: number; where?: StatsWhere }) {
   const search = new URLSearchParams();
-  if (range.campaignId) search.set("campaignId", String(range.campaignId));
-  if (range.from) search.set("from", String(range.from));
-  if (range.to) search.set("to", String(range.to));
+  if (params.campaignId) search.set("campaignId", String(params.campaignId));
+  if (params.where && params.where !== "all") search.set("where", params.where);
   return useQuery({
-    queryKey: ["stats", range],
+    queryKey: ["stats", params],
     queryFn: () => api<Stats>(`/api/stats?${search}`),
     placeholderData: keepPreviousData,
   });

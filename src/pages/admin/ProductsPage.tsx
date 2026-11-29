@@ -38,8 +38,8 @@ export default function ProductsPage() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold">Sản phẩm ({data?.length ?? 0})</h1>
-          <p className="truncate text-sm text-muted-foreground">{campaign?.name}</p>
+          <h1 className="text-xl font-extrabold text-foreground">Sản phẩm ({data?.length ?? 0})</h1>
+          <p className="truncate text-sm font-semibold text-muted-foreground">{campaign?.name}</p>
         </div>
         <Button onClick={() => openForm(null)}>
           <PlusIcon /> Thêm
@@ -55,25 +55,25 @@ export default function ProductsPage() {
       ) : !data?.length ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
           <PackageIcon className="size-10 opacity-40" />
-          <p>Đợt này chưa có món. Thêm món để khách chọn khi đặt hàng.</p>
+          <p className="font-medium">Đợt này chưa có món. Thêm món để khách chọn khi đặt hàng.</p>
         </div>
       ) : (
         [...groups].map(([group, items]) => (
           <section key={group} className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold text-muted-foreground">{group}</h2>
+            <h2 className="text-sm font-bold text-foreground">{group}</h2>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {items.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => openForm(p)}
-                  className={cn("flex flex-col overflow-hidden rounded-xl border bg-card text-left", (!p.isActive || p.soldOut) && "opacity-60")}
+                  className={cn("flex flex-col overflow-hidden rounded-xl border bg-card text-left", (!p.isActive || p.soldOut) && "opacity-65")}
                 >
                   <ProductImage imageKey={p.imageKey} name={p.name} className="aspect-square w-full rounded-none" />
                   <div className="flex flex-1 flex-col gap-0.5 p-1.5">
-                    <p className="line-clamp-2 text-xs leading-tight font-medium">{p.name}</p>
-                    {p.variant && <p className="truncate text-[11px] text-muted-foreground">{p.variant}</p>}
-                    <p className="mt-auto text-xs font-semibold text-primary">{formatVnd(p.price)}</p>
+                    <p className="line-clamp-2 text-xs leading-tight font-bold text-foreground">{p.name}</p>
+                    {p.variant && <p className="truncate text-[11px] font-medium text-muted-foreground">{p.variant}</p>}
+                    <p className="mt-auto text-xs font-extrabold text-primary tabular-nums">{formatVnd(p.price)}</p>
                     <div className="flex flex-wrap gap-1">
                       {p.kind !== "merch" && <Badge variant="place">{PRODUCT_KIND_LABEL[p.kind]}</Badge>}
                       {!p.isActive && <Badge variant="cancelled">Ngừng bán</Badge>}
