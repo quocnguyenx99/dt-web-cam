@@ -69,6 +69,19 @@ function parsePurchaseRules(raw: string | null | undefined): { heading: string; 
   return { heading: "Rule mua hàng", bullets };
 }
 
+function renderRuleText(line: string) {
+  const parts = line.split(/(\d+(?:[.,]\d+)?\s*(?:món|đ|k|triệu)\b)/gi);
+  return parts.map((part, i) =>
+    /^\d+(?:[.,]\d+)?\s*(?:món|đ|k|triệu)$/i.test(part) ? (
+      <strong key={i} className="font-bold text-foreground">
+        {part}
+      </strong>
+    ) : (
+      <span key={i}>{part}</span>
+    ),
+  );
+}
+
 const PUBLIC_FULFILLMENT_ICON: Record<PublicFulfillment, typeof TicketIcon> = {
   concert_day3: TicketIcon,
   concert_day4: TicketIcon,
@@ -152,9 +165,9 @@ export default function OrderPage() {
           <span className="flex size-14 items-center justify-center rounded-full bg-pink text-[var(--profile-ink)]" aria-hidden="true">
             <ShoppingBagIcon className="size-7" />
           </span>
-          <p className="font-display text-xl font-bold">Shop đã ngừng nhận đơn</p>
-          <p className="text-[var(--reading-muted)]">Bạn vẫn có thể tra cứu đơn đã đặt.</p>
-          <Button asChild variant="outline" className="min-h-11">
+          <p className="font-display text-xl font-extrabold text-foreground">Shop đã ngừng nhận đơn</p>
+          <p className="font-medium text-[var(--reading-muted)]">Bạn vẫn có thể tra cứu đơn đã đặt.</p>
+          <Button asChild variant="outline" className="min-h-11 font-bold text-foreground">
             <Link to="/tra-cuu">Tra cứu đơn</Link>
           </Button>
         </div>
@@ -199,17 +212,17 @@ export default function OrderPage() {
           )}
           <div className="mx-auto flex w-full max-w-md items-center gap-3 rounded-full bg-plum py-2 pr-2 pl-5 text-white shadow-xl">
             <div className="min-w-0 flex-1">
-              <p className="text-xs opacity-90">
+              <p className="text-xs font-semibold text-white">
                 {totals.quantity ? `${totals.quantity} món` : "Chưa chọn món"}
                 {totals.discountAmount > 0 ? ` · Giảm ${formatVnd(totals.discountAmount)}` : ""}
               </p>
-              <p className="font-display text-lg leading-tight font-bold tabular-nums">{formatVnd(totals.total)}</p>
+              <p className="font-display text-lg leading-tight font-extrabold tabular-nums text-white">{formatVnd(totals.total)}</p>
             </div>
             <Button
               size="lg"
               disabled={!totals.quantity || !cartRuleCheck.ok}
               onClick={() => setStep("info")}
-              className="min-h-11 bg-[var(--action-strong)] text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950] active:shadow-[0_1px_0_0_var(--action-edge)]"
+              className="min-h-11 bg-[var(--action-strong)] font-bold text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950] active:shadow-[0_1px_0_0_var(--action-edge)]"
             >
               Tiếp tục
             </Button>
@@ -256,61 +269,61 @@ function PickStep({
 
   return (
     <>
-      <div>
-        <h1 className="font-display text-[25px] leading-[1.1] font-extrabold text-plum">Chọn món</h1>
+      <div className="w-full min-w-0">
+        <h1 className="font-display text-[25px] leading-[1.1] font-extrabold text-foreground">Chọn món</h1>
       </div>
 
       {parsedRules && (
         <aside
           data-testid="purchase-rules"
           aria-labelledby="rules-heading"
-          className="relative rounded-[20px] border border-[var(--rules-line)] bg-[var(--rules-surface)] px-3.5 py-3"
+          className="relative w-full min-w-0 rounded-[20px] border border-[var(--rules-line)] bg-[var(--rules-surface)] px-3.5 py-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <h2 id="rules-heading" className="font-display text-[19px] leading-[1.1] font-extrabold text-plum">
+            <h2 id="rules-heading" className="font-display text-[19px] leading-[1.1] font-extrabold text-foreground">
               {parsedRules.heading}
             </h2>
-            <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pink px-2.5 py-0.5 text-[11px] font-bold text-[var(--profile-ink)]">
+            <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pink px-2.5 py-0.5 text-[11px] font-bold text-foreground">
               ✦ Lưu ý
             </span>
           </div>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-plum marker:text-[var(--action-strong)]">
+          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12.5px] font-medium leading-relaxed text-foreground marker:text-[var(--action-strong)]">
             {parsedRules.bullets.map((line, idx) => (
-              <li key={idx}>{line}</li>
+              <li key={idx}>{renderRuleText(line)}</li>
             ))}
           </ul>
         </aside>
       )}
 
-      <div className="relative">
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[var(--reading-muted)]" />
+      <div className="relative w-full min-w-0">
+        <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-foreground" />
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Tìm món"
-          className="h-11 pl-10 text-base md:text-base"
+          className="h-11 pl-10 text-base font-medium text-foreground md:text-base"
           aria-label="Tìm món"
         />
       </div>
 
       {isPending ? (
-        <div className="flex flex-col gap-3">
+        <div className="flex w-full min-w-0 flex-col gap-3">
           {Array.from({ length: 5 }, (_, i) => (
             <Skeleton key={i} className="h-24 rounded-[20px]" />
           ))}
         </div>
       ) : groups.length ? (
-        <div className="flex flex-col gap-2.5">
+        <div className="flex w-full min-w-0 flex-col gap-2.5">
           {groups.map((g) => (
             <ProductCard key={g.name} group={g} cart={cart} setQty={setQty} />
           ))}
         </div>
       ) : (
-        <div className="flex flex-col items-center gap-2 py-10 text-center text-[var(--reading-muted)]">
+        <div className="flex w-full min-w-0 flex-col items-center gap-2 py-10 text-center text-foreground">
           <span className="flex size-12 items-center justify-center rounded-full bg-lavender text-info" aria-hidden="true">
             <SparklesIcon className="size-6" />
           </span>
-          <p>{products?.length ? "Không có món phù hợp" : "Shop chưa đăng món nào cho đợt này"}</p>
+          <p className="font-semibold text-foreground">{products?.length ? "Không có món phù hợp" : "Shop chưa đăng món nào cho đợt này"}</p>
         </div>
       )}
     </>
@@ -354,17 +367,17 @@ function ProductCard({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className={cn("font-sans text-[13.5px] leading-[1.35] font-bold sm:text-[15px]", allSoldOut ? "text-[var(--sold-out-ink)]" : "text-plum")}>
+            <h3 className={cn("font-sans text-[14px] leading-[1.35] font-bold sm:text-[15px]", allSoldOut ? "text-[var(--sold-out-ink)]" : "text-foreground")}>
               {name}
             </h3>
             {allSoldOut && (
-              <Badge variant="soldOut" className="border-[#e8c6d2] bg-white text-[var(--profile-ink)]">
+              <Badge variant="soldOut" className="border-[#c9a3b2] bg-white font-bold text-foreground">
                 Sold out
               </Badge>
             )}
           </div>
-          {!multi && selectedLabel && <p className="text-xs text-[var(--reading-muted)]">{selectedLabel}</p>}
-          <p className={cn("mt-0.5 font-display text-[17px] leading-tight font-extrabold tabular-nums", allSoldOut ? "text-[var(--sold-out-ink)]" : "text-[var(--action-strong)]")}>
+          {!multi && selectedLabel && <p className="text-xs font-medium text-[var(--reading-muted)]">{selectedLabel}</p>}
+          <p className={cn("mt-0.5 font-display text-[17px] leading-tight font-extrabold tabular-nums", allSoldOut ? "text-[var(--sold-out-ink)]" : "text-foreground")}>
             {formatVnd(selected.price)}
           </p>
         </div>
@@ -372,7 +385,7 @@ function ProductCard({
         <div className="ml-auto shrink-0">
           {selected.soldOut ? (
             !allSoldOut && (
-              <Badge variant="soldOut" className="border-[#e8c6d2] bg-white text-[var(--profile-ink)]">
+              <Badge variant="soldOut" className="border-[#c9a3b2] bg-white font-bold text-foreground">
                 Sold out
               </Badge>
             )
@@ -409,15 +422,15 @@ function ProductCard({
                   v.soldOut
                     ? "cursor-not-allowed border-border bg-[var(--sold-out-surface)] text-[var(--sold-out-ink)]"
                     : isSelected
-                      ? "border-[var(--action-strong)] bg-pink text-[var(--profile-ink)]"
+                      ? "border-[var(--action-strong)] bg-pink font-bold text-foreground"
                       : vQty > 0
-                        ? "border-[var(--action-strong)]/45 bg-accent/60 text-plum"
-                        : "border-border bg-background text-plum hover:bg-muted/60",
+                        ? "border-[var(--action-strong)]/55 bg-accent/70 font-bold text-foreground"
+                        : "border-[#c8b3ba] bg-background font-semibold text-foreground hover:bg-muted/60",
                 )}
               >
                 <span>{label}</span>
                 {v.soldOut ? (
-                  <span className="ml-1 text-[11px] font-medium">· Sold out</span>
+                  <span className="ml-1 text-[11px] font-semibold">· Sold out</span>
                 ) : (
                   vQty > 0 && (
                     <span className="ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[var(--action-strong)] px-1 text-[11px] font-bold text-white tabular-nums">
@@ -471,7 +484,7 @@ function QuantityStepper({ qty, onChange, label }: { qty: number; onChange: (n: 
       >
         <MinusIcon className="size-4" />
       </button>
-      <span className="min-w-6 text-center font-display text-base font-bold text-plum tabular-nums">{qty}</span>
+      <span className="min-w-6 text-center font-display text-base font-extrabold text-foreground tabular-nums">{qty}</span>
       <button
         type="button"
         disabled={qty >= 99}
@@ -627,7 +640,7 @@ function InfoStep({
         <Button type="button" variant="ghost" size="icon" onClick={onBack} aria-label="Quay lại chọn món" className="-ml-1 size-11">
           <ArrowLeftIcon />
         </Button>
-        <h1 className="font-display text-[23px] leading-[1.1] font-extrabold text-plum">Thông tin nhận hàng</h1>
+        <h1 className="font-display text-[23px] leading-[1.1] font-extrabold text-foreground">Thông tin nhận hàng</h1>
       </div>
 
       <section className="flex flex-col gap-2 rounded-3xl border border-border bg-card p-3.5">
@@ -641,8 +654,8 @@ function InfoStep({
           />
         </figure>
         <div className="grid gap-1.5">
-          <Label htmlFor="social" className="text-[13px] font-bold text-plum">
-            Nhập tên Threads của bạn
+          <Label htmlFor="social" className="text-[13px] leading-snug font-bold text-foreground">
+            Nhập tên Threads của bạn (giống ô đỏ ở hình trên)
           </Label>
           <Input
             ref={socialInputRef}
@@ -665,7 +678,7 @@ function InfoStep({
             aria-invalid={!!errors.socialName}
             aria-describedby={errors.socialName ? "social-help social-error" : "social-help"}
             placeholder="@tenthreads"
-            className="h-11 rounded-xl border-[#a48191] text-base md:text-base"
+            className="h-11 rounded-xl border-[#785e6a] text-base font-medium text-foreground md:text-base"
           />
           {errors.socialName && (
             <p id="social-error" className="text-sm font-medium text-destructive" role="alert">
@@ -673,7 +686,7 @@ function InfoStep({
             </p>
           )}
         </div>
-        <p id="social-help" className="text-xs leading-relaxed text-[var(--reading-muted)]">
+        <p id="social-help" className="text-xs font-medium leading-relaxed text-[var(--reading-muted)]">
           Nhớ nhập đúng tên Threads bạn dùng nhắn tin với shop để shop tìm được đơn.
         </p>
 
@@ -686,7 +699,7 @@ function InfoStep({
       </section>
 
       <section ref={fulfillmentSectionRef} className="flex flex-col gap-2" role="radiogroup" aria-label="Cách nhận hàng">
-        <h2 className="font-display text-lg font-bold">Bạn nhận hàng thế nào?</h2>
+        <h2 className="font-display text-lg font-extrabold text-foreground">Bạn nhận hàng thế nào?</h2>
         {expiredNotice && (
           <div role="alert" className="flex items-start gap-2 rounded-2xl border border-warning/50 bg-warning/10 px-3 py-2.5 text-xs font-medium text-foreground">
             <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
@@ -722,8 +735,8 @@ function InfoStep({
                 <Icon className="size-5" />
               </span>
               <span>
-                <span className="block font-semibold text-plum">{opt.label}</span>
-                <span className="block text-sm text-[var(--reading-muted)]">{opt.hint}</span>
+                <span className="block font-bold text-foreground">{opt.label}</span>
+                <span className="block text-sm font-medium text-[var(--reading-muted)]">{opt.hint}</span>
               </span>
             </button>
           );
@@ -741,7 +754,7 @@ function InfoStep({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           maxLength={300}
-          className="text-base md:text-base"
+          className="text-base font-medium text-foreground md:text-base"
           placeholder="Ví dụ: nhận giúp bạn mình, khung giờ tiện nhận…"
         />
       </Field>
@@ -749,35 +762,35 @@ function InfoStep({
       <input type="text" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
 
       <section className="rounded-[20px] border border-border bg-card p-4">
-        <h2 className="mb-2 font-display text-lg font-bold">Đơn của bạn</h2>
-        <ul className="flex flex-col gap-1.5 text-sm">
+        <h2 className="mb-2 font-display text-lg font-extrabold text-foreground">Đơn của bạn</h2>
+        <ul className="flex flex-col gap-1.5 text-sm text-foreground">
           {lines.map((l) => (
             <li key={l.product.id} className="flex justify-between gap-3">
-              <span>
+              <span className="font-medium">
                 {l.product.name}
-                {l.product.variant ? ` (${l.product.variant})` : ""} × {l.quantity}
+                {l.product.variant ? ` (${l.product.variant})` : ""} × <b className="font-bold">{l.quantity}</b>
               </span>
-              <span className="shrink-0 tabular-nums">{formatVnd(l.product.price * l.quantity)}</span>
+              <span className="shrink-0 font-bold tabular-nums">{formatVnd(l.product.price * l.quantity)}</span>
             </li>
           ))}
         </ul>
         <dl className="mt-3 flex flex-col gap-1 border-t pt-3 text-sm">
-          <div className="flex justify-between text-[var(--reading-muted)]">
+          <div className="flex justify-between font-medium text-[var(--reading-muted)]">
             <dt>Tiền hàng ({totals.quantity} món)</dt>
-            <dd className="tabular-nums">{formatVnd(totals.subtotal)}</dd>
+            <dd className="font-bold text-foreground tabular-nums">{formatVnd(totals.subtotal)}</dd>
           </div>
           {totals.discountAmount > 0 && (
-            <div className="flex justify-between font-medium text-success">
+            <div className="flex justify-between font-bold text-success">
               <dt>Khuyến mãi</dt>
               <dd className="tabular-nums">-{formatVnd(totals.discountAmount)}</dd>
             </div>
           )}
           <div className="mt-1 flex items-baseline justify-between">
-            <dt className="font-display text-lg font-bold">Tổng cộng</dt>
-            <dd className="font-display text-2xl font-extrabold text-[var(--action-strong)] tabular-nums">{formatVnd(totals.total)}</dd>
+            <dt className="font-display text-lg font-extrabold text-foreground">Tổng cộng</dt>
+            <dd className="font-display text-2xl font-extrabold text-foreground tabular-nums">{formatVnd(totals.total)}</dd>
           </div>
         </dl>
-        <p className="mt-3 rounded-xl bg-muted/70 px-3 py-2 text-center text-xs text-[var(--reading-muted)]">
+        <p className="mt-3 rounded-xl bg-muted/80 px-3 py-2 text-center text-xs font-medium text-foreground">
           Thanh toán tiền mặt hoặc chuyển khoản trực tiếp khi nhận hàng.
         </p>
       </section>
@@ -786,12 +799,12 @@ function InfoStep({
         type="submit"
         size="lg"
         disabled={place.isPending || !purchaseRuleCheck.ok}
-        className="min-h-12 w-full rounded-2xl bg-[var(--action-strong)] text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950] active:shadow-[0_1px_0_0_var(--action-edge)]"
+        className="min-h-12 w-full rounded-2xl bg-[var(--action-strong)] font-bold text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950] active:shadow-[0_1px_0_0_var(--action-edge)]"
       >
         {place.isPending && <Loader2Icon className="animate-spin" />}
         Đặt hàng
       </Button>
-      <p className="-mt-2 text-center text-sm text-[var(--reading-muted)]">
+      <p className="-mt-2 text-center text-sm font-medium text-[var(--reading-muted)]">
         Đặt xong bạn sẽ nhận bill. Gửi ảnh bill hoặc chụp màn hình vào inbox Threads để shop xác nhận.
       </p>
     </form>
@@ -801,7 +814,7 @@ function InfoStep({
 function Field({ id, label, error, children }: { id: string; label: string; error?: string; children: React.ReactNode }) {
   return (
     <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className="font-bold text-foreground">{label}</Label>
       {children}
       {error && (
         <p className="text-sm font-medium text-destructive" role="alert">

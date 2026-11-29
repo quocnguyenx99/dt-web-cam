@@ -27,22 +27,22 @@ export function PublicShell({ title, back = true, children, className }: { title
   return (
     <div className="public-shell min-h-dvh">
       <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-md items-center gap-2 px-4">
+        <div className="mx-auto flex h-14 w-full max-w-md items-center gap-2 px-4">
           {back && (
-            <Link to="/" aria-label="Về trang chủ" className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-accent">
+            <Link to="/" aria-label="Về trang chủ" className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-accent">
               <ArrowLeftIcon className="size-5" />
             </Link>
           )}
           <Link to="/" aria-label={`Trang chủ ${displayName}`} className="flex min-w-0 items-center gap-2.5 py-1">
             <img src="/brand/logo-mark.svg" alt="" width={34} height={34} className="size-[34px] shrink-0 rounded-[9px]" />
             <span className="min-w-0">
-              <span className="block truncate font-display text-[18px] leading-[1.15] font-extrabold text-plum">{brand.title}</span>
-              {brand.subtitle && <span className="block truncate text-[10px] leading-[1.2] font-medium text-[var(--reading-muted)]">{brand.subtitle}</span>}
+              <span className="block truncate font-display text-[18px] leading-[1.15] font-extrabold text-foreground">{brand.title}</span>
+              {brand.subtitle && <span className="block truncate text-[11px] leading-[1.2] font-semibold text-[var(--reading-muted)]">{brand.subtitle}</span>}
             </span>
           </Link>
         </div>
       </header>
-      <main className={cn("mx-auto flex max-w-md flex-col gap-4 px-4 pt-5 pb-16", className)}>{children}</main>
+      <main className={cn("mx-auto flex w-full max-w-md min-w-0 flex-col gap-4 px-4 pt-5 pb-16", className)}>{children}</main>
     </div>
   );
 }

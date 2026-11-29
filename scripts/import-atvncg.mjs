@@ -49,6 +49,8 @@ const cleanName = (t) =>
   t
     .replace(/^\s*\[[^\]]*\]\s*/, "")
     .replace(/\s*-\s*ATVNCG26\s*$/i, "")
+    .replace(/(?:^|\s+)các\s+anh\s+trai(?=\s|$)/gi, " ")
+    .replace(/\s{2,}/g, " ")
     .trim();
 
 function category(name) {

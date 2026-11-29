@@ -54,31 +54,31 @@ export default function TrackPage() {
 
   return (
     <PublicShell title="Tra cứu đơn">
-      <h1 className="font-display text-2xl font-extrabold">Tra cứu đơn</h1>
+      <h1 className="font-display text-2xl font-extrabold text-foreground">Tra cứu đơn</h1>
       <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
         <TabsList>
-          <TabsTrigger value="code">Theo số đơn</TabsTrigger>
-          <TabsTrigger value="name">Tất cả đơn của tôi</TabsTrigger>
+          <TabsTrigger value="code" className="font-bold">Theo số đơn</TabsTrigger>
+          <TabsTrigger value="name" className="font-bold">Tất cả đơn của tôi</TabsTrigger>
         </TabsList>
       </Tabs>
 
-      <form onSubmit={submit} className="flex flex-col gap-3 rounded-3xl bg-card p-4">
+      <form onSubmit={submit} className="flex flex-col gap-3 rounded-3xl border border-border bg-card p-4">
         {mode === "code" && (
           <div className="grid gap-1.5">
-            <Label htmlFor="code">Số đơn trên bill</Label>
-            <Input id="code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" placeholder="Ví dụ: 27" autoComplete="off" />
+            <Label htmlFor="code" className="font-bold text-foreground">Số đơn trên bill</Label>
+            <Input id="code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" placeholder="Ví dụ: 27" autoComplete="off" className="font-medium text-foreground" />
           </div>
         )}
         <div className="grid gap-1.5">
-          <Label htmlFor="name">Tên social bạn dùng khi đặt</Label>
-          <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Tên Facebook / Zalo / IG" autoComplete="nickname" maxLength={100} />
+          <Label htmlFor="name" className="font-bold text-foreground">Tên Threads bạn dùng khi đặt</Label>
+          <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="@tenthreads" autoComplete="nickname" maxLength={100} className="font-medium text-foreground" />
         </div>
-        <Button type="submit" size="lg" disabled={pending || !name.trim() || (mode === "code" && !code.trim())}>
+        <Button type="submit" size="lg" disabled={pending || !name.trim() || (mode === "code" && !code.trim())} className="font-bold">
           {pending ? <Loader2Icon className="animate-spin" /> : <SearchIcon />}
           Tra cứu
         </Button>
         {error && (
-          <p className="text-center text-sm font-medium text-destructive" role="alert">
+          <p className="text-center text-sm font-semibold text-destructive" role="alert">
             {errorMessage(error)}
           </p>
         )}
@@ -86,7 +86,7 @@ export default function TrackPage() {
 
       {mode === "name" && lookup.data && (
         <section className="flex flex-col gap-5">
-          <p className="text-muted-foreground">
+          <p className="font-semibold text-foreground">
             {lookup.data.socialName} có {lookup.data.orders.length} đơn.
           </p>
           {lookup.data.orders.map((o) => (

@@ -46,8 +46,8 @@ export default function PickupPage() {
   return (
     <PublicShell title="Nơi nhận hàng tại concert">
       <div>
-        <h1 className="font-display text-2xl leading-tight font-extrabold">Nơi nhận hàng tại concert</h1>
-        {c && <p className="text-muted-foreground">{c.name}</p>}
+        <h1 className="font-display text-2xl leading-tight font-extrabold text-foreground">Nơi nhận hàng tại concert</h1>
+        {c && <p className="font-semibold text-[var(--reading-muted)]">{c.name}</p>}
       </div>
 
       {campaigns.isPending ? (
@@ -55,21 +55,21 @@ export default function PickupPage() {
       ) : !hasInfo ? (
         <div className="flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed px-6 py-12 text-center">
           <MapPinIcon className="size-8 text-primary" />
-          <p className="font-semibold">Shop chưa cập nhật điểm nhận</p>
-          <p className="text-sm text-muted-foreground">Gần ngày concert shop sẽ ghim vị trí ở đây.</p>
+          <p className="font-bold text-foreground">Shop chưa cập nhật điểm nhận</p>
+          <p className="text-sm font-medium text-[var(--reading-muted)]">Gần ngày concert shop sẽ ghim vị trí ở đây.</p>
         </div>
       ) : (
         <>
           {(c.pickupNote || c.pickupTimeNote) && (
-            <section className="flex flex-col gap-3 rounded-3xl bg-card p-4">
+            <section className="flex flex-col gap-3 rounded-3xl border border-border bg-card p-4 text-foreground">
               {c.pickupTimeNote && (
-                <p className="flex items-start gap-2 font-semibold">
+                <p className="flex items-start gap-2 font-bold">
                   <ClockIcon className="mt-0.5 size-5 shrink-0 text-primary" />
                   {c.pickupTimeNote}
                 </p>
               )}
               {c.pickupNote && (
-                <p className="flex items-start gap-2 whitespace-pre-wrap">
+                <p className="flex items-start gap-2 font-medium whitespace-pre-wrap">
                   <MapPinIcon className="mt-0.5 size-5 shrink-0 text-primary" />
                   {c.pickupNote}
                 </p>
@@ -83,14 +83,14 @@ export default function PickupPage() {
                 const src = imageUrl(photo.imageKey);
                 if (!src) return null;
                 return (
-                  <figure key={photo.id || photo.imageKey} className="overflow-hidden rounded-3xl bg-card">
+                  <figure key={photo.id || photo.imageKey} className="overflow-hidden rounded-3xl border border-border bg-card">
                     <img
                       src={src}
                       alt={photo.caption || `Ảnh điểm nhận hàng ${idx + 1}`}
                       loading="lazy"
                       className="w-full object-cover"
                     />
-                    {photo.caption && <figcaption className="px-4 py-2.5 text-sm text-muted-foreground">{photo.caption}</figcaption>}
+                    {photo.caption && <figcaption className="px-4 py-2.5 text-sm font-semibold text-foreground">{photo.caption}</figcaption>}
                   </figure>
                 );
               })}
@@ -107,7 +107,7 @@ export default function PickupPage() {
           )}
 
           {link && (
-            <Button asChild size="lg" className="w-full">
+            <Button asChild size="lg" className="w-full font-bold">
               <a href={link} target="_blank" rel="noreferrer">
                 <NavigationIcon /> Mở Google Maps chỉ đường
               </a>

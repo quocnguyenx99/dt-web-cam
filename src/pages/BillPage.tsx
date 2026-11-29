@@ -50,19 +50,19 @@ export default function BillPage() {
         <Skeleton className="h-[32rem] rounded-3xl" />
       ) : !bill.data ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <span className="flex size-14 items-center justify-center rounded-full bg-pink text-[var(--profile-ink)]" aria-hidden="true">
+          <span className="flex size-14 items-center justify-center rounded-full bg-pink text-foreground" aria-hidden="true">
             <ReceiptTextIcon className="size-7" />
           </span>
-          <p className="font-display text-xl font-bold">Không mở được bill này</p>
-          <p className="text-[var(--reading-muted)]">Link có thể bị thiếu. Bạn tra cứu bằng số đơn và tên social nhé.</p>
-          <Button asChild className="min-h-11 bg-[var(--action-strong)] text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950]">
+          <p className="font-display text-xl font-extrabold text-foreground">Không mở được bill này</p>
+          <p className="font-medium text-[var(--reading-muted)]">Link có thể bị thiếu. Bạn tra cứu bằng số đơn và tên social nhé.</p>
+          <Button asChild className="min-h-11 bg-[var(--action-strong)] font-bold text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950]">
             <Link to={`/tra-cuu?code=${code || ""}`}>Tra cứu đơn</Link>
           </Button>
         </div>
       ) : (
         <>
           {justPlaced && (
-            <div className="profile-enter relative flex items-center gap-3 rounded-[24px] border border-border bg-pink/60 px-4 py-3.5">
+            <div className="profile-enter relative flex items-center gap-3 rounded-[24px] border border-border bg-pink px-4 py-3.5">
               <div className="relative shrink-0">
                 <span
                   aria-hidden="true"
@@ -89,22 +89,22 @@ export default function BillPage() {
                 </div>
               </div>
               <div className="min-w-0 flex-1">
-                <h1 className="font-display text-2xl leading-tight font-extrabold text-plum">Đặt hàng xong rồi!</h1>
-                <p className="mt-0.5 text-xs leading-relaxed text-[var(--reading-muted)]">{BILL_SAVE_COPY}</p>
+                <h1 className="font-display text-2xl leading-tight font-extrabold text-foreground">Đặt hàng xong rồi!</h1>
+                <p className="mt-0.5 text-xs font-medium leading-relaxed text-[var(--reading-muted)]">{BILL_SAVE_COPY}</p>
               </div>
             </div>
           )}
           {!justPlaced && bill.data.status === "pending" && !bill.data.cancelled && (
-            <p className="rounded-2xl bg-butter px-4 py-3 text-center text-sm font-medium text-plum">
+            <p className="rounded-2xl bg-butter px-4 py-3 text-center text-sm font-semibold text-foreground">
               Shop chưa xác nhận đơn này. Bạn đã gửi ảnh bill vào inbox chưa?
             </p>
           )}
           {bill.data.status === "ready" && !bill.data.cancelled && (
             <div className="rounded-2xl bg-mint px-4 py-3 text-center">
-              <p className="font-display text-lg font-bold text-success">Hàng của bạn đã đủ!</p>
-              <p className="text-sm">{shop?.contactNote ?? "Nhắn shop để hẹn giờ nhận hàng nhé."}</p>
+              <p className="font-display text-lg font-extrabold text-success">Hàng của bạn đã đủ!</p>
+              <p className="text-sm font-medium text-foreground">{shop?.contactNote ?? "Nhắn shop để hẹn giờ nhận hàng nhé."}</p>
               {isConcertFulfillment(bill.data.fulfillment) && (
-                <Link to="/nhan-hang" className="mt-1 inline-block text-sm font-semibold text-success underline underline-offset-4">
+                <Link to="/nhan-hang" className="mt-1 inline-block text-sm font-bold text-success underline underline-offset-4">
                   Xem nơi nhận hàng tại concert
                 </Link>
               )}
@@ -120,7 +120,7 @@ export default function BillPage() {
               size="lg"
               onClick={save}
               disabled={saving}
-              className="min-h-12 w-full rounded-2xl bg-[var(--action-strong)] text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950] active:shadow-[0_1px_0_0_var(--action-edge)]"
+              className="min-h-12 w-full rounded-2xl bg-[var(--action-strong)] font-bold text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950] active:shadow-[0_1px_0_0_var(--action-edge)]"
             >
               {saving ? <Loader2Icon className="animate-spin" /> : <CameraIcon />}
               Lưu ảnh bill
@@ -128,13 +128,13 @@ export default function BillPage() {
           </div>
           <div className="grid grid-cols-2 gap-2">
             {shop?.contactUrl && (
-              <Button asChild variant="outline" className="min-h-11">
+              <Button asChild variant="outline" className="min-h-11 font-bold text-foreground">
                 <a href={shop.contactUrl} target="_blank" rel="noreferrer">
                   <MessageCircleIcon /> Nhắn shop
                 </a>
               </Button>
             )}
-            <Button asChild variant="outline" className={cn("min-h-11", !shop?.contactUrl && "col-span-2")}>
+            <Button asChild variant="outline" className={cn("min-h-11 font-bold text-foreground", !shop?.contactUrl && "col-span-2")}>
               <Link to="/">
                 <HomeIcon /> Về trang chủ
               </Link>
