@@ -287,6 +287,13 @@ export interface Stats {
   unpaidCount: number;
 }
 
+export interface SheetsExportResult {
+  ok: true;
+  spreadsheetUrl: string;
+  ordersWritten: number;
+  batchesWritten: number;
+}
+
 export interface UpdateOrderResult {
   order: OrderDetail;
   /** đơn bị lùi từ "Đã đủ hàng" về "Đã tiếp nhận" do thêm món */

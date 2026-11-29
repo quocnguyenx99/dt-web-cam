@@ -21,6 +21,7 @@ import type {
   OrderSummary,
   Product,
   RestockBatch,
+  SheetsExportResult,
   Stats,
   StockReport,
   UpdateOrderResult,
@@ -307,6 +308,13 @@ export function useStats(params: { campaignId?: number; where?: StatsWhere }) {
     queryKey: ["stats", params],
     queryFn: () => api<Stats>(`/api/stats?${search}`),
     placeholderData: keepPreviousData,
+  });
+}
+
+export function useExportSheets() {
+  return useMutation({
+    mutationFn: (campaignId: number) =>
+      api<SheetsExportResult>("/api/admin/export/sheets", { method: "POST", json: { campaignId } }),
   });
 }
 

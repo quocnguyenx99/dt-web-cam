@@ -1,0 +1,4 @@
+ADMIN_PASSWORD=admin123
+SESSION_SECRET=replace-with-long-random-hex-secret
+APPS_SCRIPT_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
+SHEETS_EXPORT_TOKEN=replace-with-shared-export-token

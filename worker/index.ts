@@ -6,6 +6,7 @@ import { COOKIE_NAME, verifySessionToken } from "./lib/session";
 import { authRoutes } from "./routes/auth";
 import { campaignRoutes } from "./routes/campaigns";
 import { customerRoutes } from "./routes/customers";
+import { exportRoutes } from "./routes/export";
 import { orderRoutes } from "./routes/orders";
 import { productRoutes } from "./routes/products";
 import { publicRoutes } from "./routes/public";
@@ -43,6 +44,7 @@ app.route("/api/customers", customerRoutes);
 app.route("/api/orders", orderRoutes);
 app.route("/api/stats", statsRoutes);
 app.route("/api/settings", settingsRoutes);
+app.route("/api/admin/export", exportRoutes);
 
 app.notFound((c) => c.json({ error: "Không tìm thấy" }, 404));
 

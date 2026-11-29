@@ -1,9 +1,14 @@
+import { ExternalLinkIcon, FileSpreadsheetIcon, Loader2Icon } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
+import type { SheetsExportResult } from "@shared/types";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { errorMessage } from "@/lib/api";
 import { useCurrentCampaign } from "@/lib/campaign";
 import { formatVnd } from "@/lib/format";
-import { type StatsWhere, useStats } from "@/lib/queries";
+import { type StatsWhere, useExportSheets, useStats } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const WHERE_FILTERS: { value: StatsWhere; label: string }[] = [
@@ -16,14 +21,64 @@ const WHERE_FILTERS: { value: StatsWhere; label: string }[] = [
 export default function StatsPage() {
   const { campaign } = useCurrentCampaign();
   const [where, setWhere] = useState<StatsWhere>("all");
+  const [lastExport, setLastExport] = useState<SheetsExportResult | null>(null);
   const { data, isPending, isPlaceholderData } = useStats({ campaignId: campaign?.id, where });
+  const exportSheets = useExportSheets();
+
+  async function handleExportSheets() {
+    if (!campaign?.id) return;
+    try {
+      const res = await exportSheets.mutateAsync(campaign.id);
+      setLastExport(res);
+      toast.success(`Đã xuất ${res.ordersWritten} đơn lên Google Sheet`, {
+        duration: 10_000,
+        action: {
+          label: "Mở sheet",
+          onClick: () => window.open(res.spreadsheetUrl, "_blank", "noopener,noreferrer"),
+        },
+      });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-extrabold text-foreground">Tổng kết</h1>
-        <p className="text-sm font-semibold text-muted-foreground">{campaign?.name}</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-extrabold text-foreground">Tổng kết</h1>
+          <p className="text-sm font-semibold text-muted-foreground">{campaign?.name}</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleExportSheets}
+          disabled={!campaign?.id || exportSheets.isPending}
+          className="border-primary/40 text-primary hover:bg-pink"
+        >
+          {exportSheets.isPending ? <Loader2Icon className="animate-spin" /> : <FileSpreadsheetIcon />}
+          {exportSheets.isPending ? "Đang xuất..." : "Xuất Google Sheet"}
+        </Button>
       </div>
+
+      {lastExport && (
+        <Card className="flex items-center justify-between gap-3 border-success/40 bg-success/10 px-3.5 py-2.5 text-xs font-semibold text-foreground">
+          <span>
+            Đã cập nhật {lastExport.ordersWritten} đơn & {lastExport.batchesWritten} lần nhập kho
+          </span>
+          <a
+            href={lastExport.spreadsheetUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-1 font-bold text-primary hover:underline"
+          >
+            Mở sheet
+            <ExternalLinkIcon className="size-3.5" />
+          </a>
+        </Card>
+      )}
+
       <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc theo nơi nhận">
         {WHERE_FILTERS.map((w) => (
           <button

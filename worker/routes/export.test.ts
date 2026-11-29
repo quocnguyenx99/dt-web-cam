@@ -1,0 +1,163 @@
+import { Hono } from "hono";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AppEnv } from "../types";
+import { exportRoutes } from "./export";
+
+function createTestApp(mockDb: unknown) {
+  const app = new Hono<AppEnv>();
+  app.use("*", async (c, next) => {
+    c.set("db", mockDb as never);
+    c.set("actor", "admin");
+    await next();
+  });
+  app.route("/api/admin/export", exportRoutes);
+  return app;
+}
+
+function chainableResult<T>(value: T) {
+  const thenable = {
+    from: vi.fn(() => thenable),
+    innerJoin: vi.fn(() => thenable),
+    where: vi.fn(() => thenable),
+    orderBy: vi.fn(() => thenable),
+    get: vi.fn().mockResolvedValue(value),
+    then: (resolve: (v: T) => unknown, reject?: (err: unknown) => unknown) => Promise.resolve(value).then(resolve, reject),
+  };
+  return thenable;
+}
+
+describe("POST /api/admin/export/sheets", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("trả 400 khi thiếu campaignId", async () => {
+    const app = createTestApp({});
+    const res = await app.request(
+      "/api/admin/export/sheets",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      },
+      { APPS_SCRIPT_URL: "https://example.com/exec", SHEETS_EXPORT_TOKEN: "secret" },
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("trả 500 khi thiếu cấu hình APPS_SCRIPT_URL hoặc SHEETS_EXPORT_TOKEN", async () => {
+    const app = createTestApp({});
+    const res = await app.request(
+      "/api/admin/export/sheets",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ campaignId: 3 }),
+      },
+      {},
+    );
+    expect(res.status).toBe(500);
+  });
+
+  it("gửi payload lên Apps Script Web App và trả spreadsheetUrl", async () => {
+    const selectMock = vi
+      .fn()
+      // 1. findCampaign
+      .mockReturnValueOnce(chainableResult({ id: 3, name: "ATVNCG2026" }))
+      // 2. products
+      .mockReturnValueOnce(chainableResult([{ id: 10, name: "Áo", variant: "Size L", kind: "merch", collection: null }]))
+      // 3. orders
+      .mockReturnValueOnce(
+        chainableResult([
+          {
+            id: 1,
+            code: 1,
+            socialName: "@test",
+            total: 250000,
+            fulfillment: "concert_day3",
+            paymentStatus: "paid",
+            paymentMethod: "cash",
+            status: "ready",
+            cancelledAt: null,
+          },
+        ]),
+      )
+      // 4. orderItems
+      .mockReturnValueOnce(chainableResult([{ orderId: 1, productId: 10, name: "Áo – Size L", quantity: 1 }]))
+      // 5. restockBatches
+      .mockReturnValueOnce(chainableResult([]))
+      // 6. legacyMoves
+      .mockReturnValueOnce(chainableResult([]));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          spreadsheetUrl: "https://docs.google.com/spreadsheets/d/sheet-123/edit",
+          ordersWritten: 1,
+          batchesWritten: 0,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const app = createTestApp({ select: selectMock });
+
+    const res = await app.request(
+      "/api/admin/export/sheets",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ campaignId: 3 }),
+      },
+      { APPS_SCRIPT_URL: "https://script.google.com/macros/s/demo/exec", SHEETS_EXPORT_TOKEN: "tok-123" },
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      spreadsheetUrl: "https://docs.google.com/spreadsheets/d/sheet-123/edit",
+      ordersWritten: 1,
+      batchesWritten: 0,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe("https://script.google.com/macros/s/demo/exec");
+    const sent = JSON.parse(String(init?.body));
+    expect(sent.token).toBe("tok-123");
+    expect(sent.campaignName).toBe("ATVNCG2026");
+    expect(sent.orders).toHaveLength(1);
+  });
+
+  it("trả 502 với thông báo rõ ràng khi Apps Script trả 403 chưa cấp quyền", async () => {
+    const selectMock = vi
+      .fn()
+      .mockReturnValueOnce(chainableResult({ id: 3, name: "ATVNCG2026" }))
+      .mockReturnValueOnce(chainableResult([]))
+      .mockReturnValueOnce(chainableResult([]))
+      .mockReturnValueOnce(chainableResult([]))
+      .mockReturnValueOnce(chainableResult([]))
+      .mockReturnValueOnce(chainableResult([]));
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("<html><title>Truy cập bị từ chối</title></html>", { status: 403 }),
+    );
+
+    const app = createTestApp({ select: selectMock });
+
+    const res = await app.request(
+      "/api/admin/export/sheets",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ campaignId: 3 }),
+      },
+      { APPS_SCRIPT_URL: "https://script.google.com/macros/s/demo/exec", SHEETS_EXPORT_TOKEN: "tok-123" },
+    );
+
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("403");
+  });
+});
