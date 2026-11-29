@@ -68,7 +68,7 @@ export const CONCERT_FULFILLMENTS = ["concert", "concert_day3", "concert_day4"] 
 export const FULFILLMENT_LABEL: Record<Fulfillment, string> = {
   concert_day3: "Nhận tại concert DAY 3",
   concert_day4: "Nhận tại concert DAY 4",
-  sg_pickup: "Nhận tại SG",
+  sg_pickup: "Nhận tại Sài Gòn / ship hàng sau",
   concert: "Nhận tại concert",
   sg_ship: "SG – ship tận nơi",
 };

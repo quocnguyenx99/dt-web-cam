@@ -9,7 +9,7 @@ function Row({ label, value, strong, className, valueClassName }: { label: strin
   return (
     <div className={cn("flex items-baseline justify-between gap-3", className)}>
       <dt className={strong ? "font-display text-lg font-extrabold text-foreground" : "font-medium text-[var(--reading-muted)]"}>{label}</dt>
-      <dd className={cn("tabular-nums", strong ? "font-display text-2xl font-extrabold text-foreground" : "font-bold text-foreground", valueClassName)}>{value}</dd>
+      <dd className={cn("tabular-nums", strong ? "font-display text-2xl font-extrabold text-primary" : "font-bold text-foreground", valueClassName)}>{value}</dd>
     </div>
   );
 }

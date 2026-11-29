@@ -216,7 +216,7 @@ export default function OrderPage() {
                 {totals.quantity ? `${totals.quantity} món` : "Chưa chọn món"}
                 {totals.discountAmount > 0 ? ` · Giảm ${formatVnd(totals.discountAmount)}` : ""}
               </p>
-              <p className="font-display text-lg leading-tight font-extrabold tabular-nums text-white">{formatVnd(totals.total)}</p>
+              <p className="font-display text-lg leading-tight font-extrabold text-[#ff8ab7] tabular-nums">{formatVnd(totals.total)}</p>
             </div>
             <Button
               size="lg"
@@ -787,7 +787,7 @@ function InfoStep({
           )}
           <div className="mt-1 flex items-baseline justify-between">
             <dt className="font-display text-lg font-extrabold text-foreground">Tổng cộng</dt>
-            <dd className="font-display text-2xl font-extrabold text-foreground tabular-nums">{formatVnd(totals.total)}</dd>
+            <dd className="font-display text-2xl font-extrabold text-primary tabular-nums">{formatVnd(totals.total)}</dd>
           </div>
         </dl>
         <p className="mt-3 rounded-xl bg-muted/80 px-3 py-2 text-center text-xs font-medium text-foreground">

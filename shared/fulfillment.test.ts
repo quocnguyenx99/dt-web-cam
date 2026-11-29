@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isConcertFulfillment, locationOf } from "./constants";
+import { FULFILLMENT_LABEL, isConcertFulfillment, locationOf } from "./constants";
 import {
   getAvailablePublicFulfillments,
   getExpirationCutoffMs,
+  getExpiredFulfillmentMessage,
   isFulfillmentAvailable,
   PUBLIC_FULFILLMENT_OPTIONS,
 } from "./fulfillment";
@@ -30,7 +31,7 @@ describe("fulfillment availability (Vietnam time UTC+7)", () => {
     expect(isFulfillmentAvailable("concert_day4", justBeforeMidnight)).toBe(true);
     expect(isFulfillmentAvailable("concert_day4", exactMidnight)).toBe(false);
 
-    // Sau DAY 4 chỉ còn Nhận tại SG
+    // Sau DAY 4 chỉ còn Nhận tại Sài Gòn / ship hàng sau
     expect(isFulfillmentAvailable("sg_pickup", exactMidnight)).toBe(true);
     expect(getAvailablePublicFulfillments(exactMidnight).map((o) => o.value)).toEqual(["sg_pickup"]);
   });
@@ -42,6 +43,14 @@ describe("fulfillment availability (Vietnam time UTC+7)", () => {
       "concert_day4",
       "sg_pickup",
     ]);
+  });
+
+  it("hiển thị nhãn và mô tả mới cho lựa chọn sg_pickup", () => {
+    const sg = PUBLIC_FULFILLMENT_OPTIONS.find((o) => o.value === "sg_pickup");
+    expect(FULFILLMENT_LABEL.sg_pickup).toBe("Nhận tại Sài Gòn / ship hàng sau");
+    expect(sg?.label).toBe("Nhận tại Sài Gòn / ship hàng sau");
+    expect(sg?.hint).toBe("Shop về Sài Gòn rồi hẹn bạn nhận hoặc ship hàng cho bạn");
+    expect(getExpiredFulfillmentMessage("concert_day3")).toContain("Nhận tại Sài Gòn / ship hàng sau");
   });
 
   it("ánh xạ kho: các ngày concert vào kho concert, SG vào warehouse", () => {

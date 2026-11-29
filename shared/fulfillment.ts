@@ -32,7 +32,7 @@ export const PUBLIC_FULFILLMENT_OPTIONS: readonly PublicFulfillmentConfig[] = [
   {
     value: "sg_pickup",
     label: FULFILLMENT_LABEL.sg_pickup,
-    hint: "Shop về Sài Gòn rồi hẹn bạn nhận hàng",
+    hint: "Shop về Sài Gòn rồi hẹn bạn nhận hoặc ship hàng cho bạn",
     expiresAfterVnDate: null,
     stockLocation: locationOf("sg_pickup"),
   },
@@ -60,5 +60,5 @@ export function getAvailablePublicFulfillments(nowMs: number): PublicFulfillment
 }
 
 export function getExpiredFulfillmentMessage(fulfillment: PublicFulfillment): string {
-  return `Hình thức "${FULFILLMENT_LABEL[fulfillment]}" đã hết hạn chọn. Vui lòng chọn ngày nhận khác hoặc Nhận tại SG.`;
+  return `Hình thức "${FULFILLMENT_LABEL[fulfillment]}" đã hết hạn chọn. Vui lòng chọn ngày nhận khác hoặc ${FULFILLMENT_LABEL.sg_pickup}.`;
 }
