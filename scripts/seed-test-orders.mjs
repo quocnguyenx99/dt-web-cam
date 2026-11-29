@@ -55,13 +55,13 @@ function getLocalCounts(campaignId) {
   const queries = [
     ["campaigns", "SELECT count(*) as c FROM campaigns"],
     ["products", `SELECT count(*) as c FROM products WHERE campaign_id = ${campaignId}`],
-    ["orders", `SELECT count(*) as c FROM orders WHERE campaign_id = ${campaignId}`],
-    ["order_items", `SELECT count(*) as c FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE campaign_id = ${campaignId})`],
-    ["order_events", `SELECT count(*) as c FROM order_events WHERE order_id IN (SELECT id FROM orders WHERE campaign_id = ${campaignId})`],
+    ["orders", "SELECT count(*) as c FROM orders"],
+    ["order_items", "SELECT count(*) as c FROM order_items"],
+    ["order_events", "SELECT count(*) as c FROM order_events"],
     ["customers", "SELECT count(*) as c FROM customers"],
-    ["restock_batches", `SELECT count(*) as c FROM restock_batches WHERE campaign_id = ${campaignId}`],
-    ["restock_items", `SELECT count(*) as c FROM restock_items WHERE batch_id IN (SELECT id FROM restock_batches WHERE campaign_id = ${campaignId})`],
-    ["stock_moves", `SELECT count(*) as c FROM stock_moves WHERE campaign_id = ${campaignId}`],
+    ["restock_batches", "SELECT count(*) as c FROM restock_batches"],
+    ["restock_items", "SELECT count(*) as c FROM restock_items"],
+    ["stock_moves", "SELECT count(*) as c FROM stock_moves"],
   ];
   const res = runD1Json(queries.map(([, q]) => q).join("; "));
   const counts = {};
@@ -71,15 +71,15 @@ function getLocalCounts(campaignId) {
   return counts;
 }
 
-function wipeCampaignOrdersLocal(campaignId) {
+function wipeAllOrdersLocal() {
   const sql = [
-    `DELETE FROM restock_items WHERE batch_id IN (SELECT id FROM restock_batches WHERE campaign_id = ${campaignId});`,
-    `DELETE FROM restock_batches WHERE campaign_id = ${campaignId};`,
-    `DELETE FROM stock_moves WHERE campaign_id = ${campaignId};`,
-    `DELETE FROM order_events WHERE order_id IN (SELECT id FROM orders WHERE campaign_id = ${campaignId});`,
-    `DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE campaign_id = ${campaignId});`,
-    `DELETE FROM orders WHERE campaign_id = ${campaignId};`,
-    "DELETE FROM customers WHERE id NOT IN (SELECT DISTINCT customer_id FROM orders);",
+    "DELETE FROM restock_items;",
+    "DELETE FROM restock_batches;",
+    "DELETE FROM stock_moves;",
+    "DELETE FROM order_events;",
+    "DELETE FROM order_items;",
+    "DELETE FROM orders;",
+    "DELETE FROM customers;",
   ].join(" ");
   runD1Json(sql);
 }
@@ -119,9 +119,14 @@ async function main() {
   console.log("→ Counts trước khi xoá:", JSON.stringify(beforeCounts));
 
   if (!NO_WIPE) {
-    wipeCampaignOrdersLocal(campaign.id);
+    wipeAllOrdersLocal();
     const afterWipeCounts = getLocalCounts(campaign.id);
     console.log("→ Counts sau khi xoá:", JSON.stringify(afterWipeCounts));
+    for (const key of ["orders", "order_items", "order_events", "customers", "restock_batches", "restock_items", "stock_moves"]) {
+      if (afterWipeCounts[key] !== 0) {
+        throw new Error(`Wipe chưa sạch bảng ${key}: còn ${afterWipeCounts[key]} dòng`);
+      }
+    }
   }
 
   // 2. Lấy danh sách sản phẩm thật của đợt
