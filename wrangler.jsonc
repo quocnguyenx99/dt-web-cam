@@ -5,6 +5,7 @@
   "compatibility_date": "2026-06-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  "workers_dev": true,
   "assets": {
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/img/*"]
@@ -13,8 +14,7 @@
     {
       "binding": "DB",
       "database_name": "atvncg-db",
-      // Thay bằng id thật sau khi chạy: npx wrangler d1 create atvncg-db
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "6cea64dc-f625-4bb9-9019-5df8d10108b6",
       "migrations_dir": "migrations"
     }
   ],
