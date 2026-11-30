@@ -14,8 +14,22 @@ function splitShopBrand(shopName: string): { title: string; subtitle: string | n
   return { title: shopName, subtitle: null };
 }
 
-/** Khung chung các trang khách: thanh trên gọn (về trang chủ), nội dung rộng tối đa cỡ điện thoại. */
-export function PublicShell({ title, back = true, children, className }: { title: string; back?: boolean; children: ReactNode; className?: string }) {
+/** Khung chung các trang khách: thanh trên gọn (về trang chủ hoặc quay lại tuỳ bước), nội dung rộng tối đa cỡ điện thoại. */
+export function PublicShell({
+  title,
+  back = true,
+  onBack,
+  backLabel = "Về trang chủ",
+  children,
+  className,
+}: {
+  title: string;
+  back?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
+  children: ReactNode;
+  className?: string;
+}) {
   const shop = usePublicShop().data;
   const displayName = shop?.shopName?.trim() || DEFAULT_SHOP_NAME;
   const brand = splitShopBrand(displayName);
@@ -28,11 +42,21 @@ export function PublicShell({ title, back = true, children, className }: { title
     <div className="public-shell min-h-dvh">
       <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex h-14 w-full max-w-md items-center gap-2 px-4">
-          {back && (
-            <Link to="/" aria-label="Về trang chủ" className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-accent">
-              <ArrowLeftIcon className="size-5" />
-            </Link>
-          )}
+          {back &&
+            (onBack ? (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label={backLabel}
+                className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-accent"
+              >
+                <ArrowLeftIcon className="size-5" />
+              </button>
+            ) : (
+              <Link to="/" aria-label={backLabel} className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-accent">
+                <ArrowLeftIcon className="size-5" />
+              </Link>
+            ))}
           <Link to="/" aria-label={`Trang chủ ${displayName}`} className="flex min-w-0 items-center gap-2.5 py-1">
             <img src="/brand/logo-mark.svg" alt="" width={34} height={34} className="size-[34px] shrink-0 rounded-[9px]" />
             <span className="min-w-0">

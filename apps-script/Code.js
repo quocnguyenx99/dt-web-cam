@@ -118,11 +118,7 @@ function renderOrdersSheet(sheet, campaignName, updatedLabel, products, orders) 
   resetSheet(sheet);
 
   const sortedOrders = orders.slice().sort((a, b) => Number(a.code) - Number(b.code));
-  const orderedProducts = products.filter((p) => {
-    if (Number(p.need) > 0) return true;
-    const key = String(p.id);
-    return sortedOrders.some((o) => o.quantities && Number(o.quantities[key]) > 0);
-  });
+  const orderedProducts = products;
 
   const extraNames = [];
   const extraSet = {};
@@ -183,7 +179,7 @@ function renderOrdersSheet(sheet, campaignName, updatedLabel, products, orders) 
     for (let i = 0; i < prodCount; i++) {
       const colSpec = productCols[i];
       const qty = colSpec.kind === "product" ? Number(qMap[colSpec.key] || 0) : Number(extraMap[colSpec.key] || 0);
-      row[fixedBefore + i] = qty > 0 ? qty : "";
+      row[fixedBefore + i] = qty;
     }
 
     row[totalAmountCol - 1] = Number(o.total || 0);
@@ -333,11 +329,11 @@ function renderOrdersSheet(sheet, campaignName, updatedLabel, products, orders) 
 function renderStockSheet(sheet, campaignName, updatedLabel, products, restocks) {
   resetSheet(sheet);
 
-  const stockProducts = products.filter((p) => Number(p.need) > 0 || Number(p.bought) > 0);
+  const stockProducts = products;
   if (stockProducts.length === 0) {
     sheet.getRange(1, 1, 2, 2).setValues([
       ["Kho hàng – " + campaignName, updatedLabel],
-      ["Chỉ tiêu", "Chưa có sản phẩm phát sinh đơn hoặc nhập kho"],
+      ["Chỉ tiêu", "Chưa có sản phẩm nào trong đợt bán"],
     ]);
     sheet.getRange(1, 1, 1, 2).setBackground(LIGHT_PINK).setFontColor(DARK_PLUM).setFontWeight("bold");
     sheet.getRange(2, 1, 1, 2).setBackground(BRAND_PINK).setFontColor("#ffffff").setFontWeight("bold");
@@ -425,7 +421,7 @@ function renderStockSheet(sheet, campaignName, updatedLabel, products, restocks)
     const r = [b.label];
     for (const p of stockProducts) {
       const qty = Number((b.quantities && b.quantities[String(p.id)]) || 0);
-      r.push(qty !== 0 ? qty : "");
+      r.push(qty);
     }
     const rowIdx = rows.length + 1;
     r.push(`=SUM(B${rowIdx}:${lastProdLetter}${rowIdx})`);

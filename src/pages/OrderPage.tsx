@@ -1,9 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { AlertTriangleIcon, ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, SearchIcon, ShoppingBagIcon, SparklesIcon, StoreIcon, TicketIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import type { PublicFulfillment, ProductKind } from "@shared/constants";
+import { PUBLIC_FULFILLMENTS, type PublicFulfillment, type ProductKind } from "@shared/constants";
 import {
   getAvailablePublicFulfillments,
   getExpiredFulfillmentMessage,
@@ -33,12 +33,62 @@ interface ProductGroup {
   variants: PublicProduct[];
 }
 
+interface OrderFormDraft {
+  socialName: string;
+  fulfillment: PublicFulfillment | null;
+  note: string;
+}
+
 function readLocal(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
+}
+
+function readCartStorage(campaignId: number): Cart {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(`cart:${campaignId}`) ?? "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function orderFormStorageKey(campaignId: number) {
+  return `order-form:${campaignId}`;
+}
+
+function readOrderFormDraft(campaignId: number): Partial<OrderFormDraft> | null {
+  try {
+    const raw = sessionStorage.getItem(orderFormStorageKey(campaignId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeOrderFormDraft(campaignId: number, draft: OrderFormDraft) {
+  try {
+    sessionStorage.setItem(orderFormStorageKey(campaignId), JSON.stringify(draft));
+  } catch {
+    // không lưu được thì bỏ qua
+  }
+}
+
+function clearOrderFormDraft(campaignId: number) {
+  try {
+    sessionStorage.removeItem(orderFormStorageKey(campaignId));
+  } catch {
+    // không xoá được thì bỏ qua
+  }
+}
+
+function isPublicFulfillmentValue(value: unknown): value is PublicFulfillment {
+  return typeof value === "string" && (PUBLIC_FULFILLMENTS as readonly string[]).includes(value);
 }
 
 function formatVariantChip(variant: string | null): string {
@@ -91,36 +141,42 @@ const PUBLIC_FULFILLMENT_ICON: Record<PublicFulfillment, typeof TicketIcon> = {
 /** Giỏ hàng giữ trong phiên, quay lại trang không bị mất. */
 function useCart(campaignId: number | undefined) {
   const storageKey = `cart:${campaignId}`;
-  const [cart, setCart] = useState<Cart>({});
+  const [loadedCampaignId, setLoadedCampaignId] = useState<number | undefined>(() => campaignId);
+  const [cart, setCart] = useState<Cart>(() => (campaignId ? readCartStorage(campaignId) : {}));
+
   useEffect(() => {
     if (!campaignId) return;
-    try {
-      setCart(JSON.parse(sessionStorage.getItem(storageKey) ?? "{}"));
-    } catch {
-      setCart({});
-    }
-  }, [campaignId, storageKey]);
+    setCart(readCartStorage(campaignId));
+    setLoadedCampaignId(campaignId);
+  }, [campaignId]);
+
   const update = (next: Cart) => {
     setCart(next);
+    if (!campaignId) return;
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(next));
+      if (Object.keys(next).length === 0) {
+        sessionStorage.removeItem(storageKey);
+      } else {
+        sessionStorage.setItem(storageKey, JSON.stringify(next));
+      }
     } catch {
       // không lưu được thì thôi
     }
   };
-  return [cart, update] as const;
+  return [cart, update, Boolean(campaignId && loadedCampaignId === campaignId)] as const;
 }
 
 export default function OrderPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const campaigns = usePublicCampaigns();
   const shop = usePublicShop().data;
   const wanted = Number(params.get("dot")) || undefined;
   const campaign = campaigns.data?.find((c) => c.id === wanted) ?? campaigns.data?.find((c) => c.isOpen);
   const products = usePublicProducts(campaign?.isOpen ? campaign.id : undefined);
-  const [cart, setCart] = useCart(campaign?.id);
-  const [step, setStep] = useState<"pick" | "info">("pick");
+  const [cart, setCart, cartReady] = useCart(campaign?.id);
+  const step: "pick" | "info" = params.get("step") === "info" ? "info" : "pick";
 
   const lines = useMemo(
     () =>
@@ -145,6 +201,32 @@ export default function OrderPage() {
     else next[id] = Math.min(99, qty);
     setCart(next);
   }
+
+  function goToInfo() {
+    const next = new URLSearchParams(params);
+    next.set("step", "info");
+    setParams(next, { state: { orderInfoStep: true } });
+  }
+
+  function goBackToPick() {
+    const fromPick = (location.state as { orderInfoStep?: boolean } | null)?.orderInfoStep === true;
+    if (fromPick) {
+      navigate(-1);
+      return;
+    }
+    const next = new URLSearchParams(params);
+    next.delete("step");
+    setParams(next, { replace: true });
+  }
+
+  // Nếu vào thẳng ?step=info khi giỏ trống thì đưa về bước chọn món (replace để không kẹt history)
+  useEffect(() => {
+    if (cartReady && products.isSuccess && totals.quantity === 0 && step === "info") {
+      const next = new URLSearchParams(params);
+      next.delete("step");
+      setParams(next, { replace: true });
+    }
+  }, [cartReady, products.isSuccess, totals.quantity, step, params, setParams]);
 
   // Không trả về kết quả scrollTo: Chrome mới trả Promise, React sẽ coi là hàm dọn dẹp và báo lỗi
   useEffect(() => {
@@ -176,7 +258,12 @@ export default function OrderPage() {
   }
 
   return (
-    <PublicShell title="Đặt hàng" className="pb-40">
+    <PublicShell
+      title="Đặt hàng"
+      onBack={step === "info" ? goBackToPick : undefined}
+      backLabel={step === "info" ? "Quay lại sửa đơn" : "Về trang chủ"}
+      className="pb-40"
+    >
       {step === "pick" ? (
         <PickStep
           purchaseRules={shop?.purchaseRules ?? null}
@@ -187,13 +274,15 @@ export default function OrderPage() {
         />
       ) : (
         <InfoStep
+          key={campaign.id}
           campaignId={campaign.id}
           lines={lines}
           totals={totals}
-          onBack={() => setStep("pick")}
+          onBack={goBackToPick}
           onPlaced={(res) => {
             rememberOrder({ ...res, createdAt: Date.now() });
             setCart({});
+            clearOrderFormDraft(campaign.id);
             navigate(billPath(res.code, res.accessKey), { replace: true, state: { justPlaced: true } });
           }}
         />
@@ -221,7 +310,7 @@ export default function OrderPage() {
             <Button
               size="lg"
               disabled={!totals.quantity || !cartRuleCheck.ok}
-              onClick={() => setStep("info")}
+              onClick={goToInfo}
               className="min-h-11 bg-[var(--action-strong)] font-bold text-white shadow-[0_3px_0_0_var(--action-edge)] hover:bg-[#952950] active:shadow-[0_1px_0_0_var(--action-edge)]"
             >
               Tiếp tục
@@ -519,18 +608,33 @@ function InfoStep({
   onBack: () => void;
   onPlaced: (res: PublicOrderCreated) => void;
 }) {
-  const [socialName, setSocialName] = useState(() => readLocal("my-social-name") ?? "");
-  const [debouncedName, setDebouncedName] = useState(() => (readLocal("my-social-name") ?? "").trim());
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const [fulfillment, setFulfillment] = useState<PublicFulfillment | null>(
-    () => getAvailablePublicFulfillments(Date.now())[0]?.value ?? "sg_pickup",
+  const [initialDraft] = useState(() => readOrderFormDraft(campaignId));
+  const [socialName, setSocialName] = useState(() =>
+    typeof initialDraft?.socialName === "string" ? initialDraft.socialName : (readLocal("my-social-name") ?? ""),
   );
+  const [debouncedName, setDebouncedName] = useState(() =>
+    (typeof initialDraft?.socialName === "string" ? initialDraft.socialName : (readLocal("my-social-name") ?? "")).trim(),
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [fulfillment, setFulfillment] = useState<PublicFulfillment | null>(() => {
+    if (initialDraft && "fulfillment" in initialDraft) {
+      if (initialDraft.fulfillment === null) return null;
+      if (isPublicFulfillmentValue(initialDraft.fulfillment)) return initialDraft.fulfillment;
+    }
+    return getAvailablePublicFulfillments(Date.now())[0]?.value ?? "sg_pickup";
+  });
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => (typeof initialDraft?.note === "string" ? initialDraft.note : ""));
   const [website, setWebsite] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const socialInputRef = useRef<HTMLInputElement>(null);
   const fulfillmentSectionRef = useRef<HTMLElement>(null);
+  const submittedRef = useRef(false);
+
+  useEffect(() => {
+    if (submittedRef.current) return;
+    writeOrderFormDraft(campaignId, { socialName, fulfillment, note });
+  }, [campaignId, socialName, fulfillment, note]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedName(socialName.trim()), 400);
@@ -626,6 +730,7 @@ function InfoStep({
         customerNote: note,
         website,
       });
+      submittedRef.current = true;
       onPlaced(res);
     } catch (err) {
       const fields = err instanceof ApiError ? (err.data as { fields?: Record<string, string> } | null)?.fields : undefined;
@@ -636,9 +741,15 @@ function InfoStep({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
-      <div className="flex items-center gap-2">
-        <Button type="button" variant="ghost" size="icon" onClick={onBack} aria-label="Quay lại chọn món" className="-ml-1 size-11">
-          <ArrowLeftIcon />
+      <div className="flex flex-col gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onBack}
+          className="min-h-11 w-full justify-center gap-2 rounded-2xl border-2 border-[var(--action-strong)]/40 bg-card px-4 font-bold text-foreground shadow-xs hover:bg-accent"
+        >
+          <ArrowLeftIcon className="size-4 text-[var(--action-strong)]" />
+          <span>Quay lại sửa đơn</span>
         </Button>
         <h1 className="font-display text-[23px] leading-[1.1] font-extrabold text-foreground">Thông tin nhận hàng</h1>
       </div>

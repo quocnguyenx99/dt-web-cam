@@ -25,6 +25,7 @@ export interface ExportProductInput {
   variant: string | null;
   kind: ProductKind;
   collection: string | null;
+  isActive?: boolean;
 }
 
 export interface ExportOrderInput {
@@ -154,7 +155,9 @@ export function buildSheetsExportPayload(input: {
   legacyMoves?: ExportLegacyMoveInput[];
   generatedAt?: number;
 }): SheetsExportPayload {
-  const productIds = new Set(input.products.map((p) => p.id));
+  // Chỉ xuất các sản phẩm đang mở bán trên shop công khai (giữ đúng thứ tự từ truy vấn)
+  const offeredProducts = input.products.filter((p) => p.isActive !== false);
+  const productIds = new Set(offeredProducts.map((p) => p.id));
   const activeOrders = input.orders.filter((o) => o.cancelledAt === null).sort((a, b) => a.code - b.code);
   const activeOrderIds = new Set(activeOrders.map((o) => o.id));
 
@@ -187,7 +190,7 @@ export function buildSheetsExportPayload(input: {
     boughtByProduct.set(lm.productId, (boughtByProduct.get(lm.productId) ?? 0) + lm.quantity);
   }
 
-  const products: SheetsExportProduct[] = input.products.map((p) => ({
+  const products: SheetsExportProduct[] = offeredProducts.map((p) => ({
     id: p.id,
     name: sanitizeSheetCell(p.name),
     variant: sanitizeOptionalSheetCell(p.variant),

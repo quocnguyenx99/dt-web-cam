@@ -59,13 +59,18 @@ describe("POST /api/admin/export/sheets", () => {
     expect(res.status).toBe(500);
   });
 
-  it("gửi payload lên Apps Script Web App và trả spreadsheetUrl", async () => {
+  it("gửi payload lên Apps Script Web App và trả spreadsheetUrl (giữ cả sản phẩm chưa có đơn với need = 0, bought = 0)", async () => {
     const selectMock = vi
       .fn()
       // 1. findCampaign
       .mockReturnValueOnce(chainableResult({ id: 3, name: "ATVNCG2026" }))
       // 2. products
-      .mockReturnValueOnce(chainableResult([{ id: 10, name: "Áo", variant: "Size L", kind: "merch", collection: null }]))
+      .mockReturnValueOnce(
+        chainableResult([
+          { id: 10, name: "Áo", variant: "Size L", kind: "merch", collection: null, isActive: true },
+          { id: 11, name: "Món chưa ai đặt", variant: null, kind: "merch", collection: null, isActive: true },
+        ]),
+      )
       // 3. orders
       .mockReturnValueOnce(
         chainableResult([
@@ -128,6 +133,10 @@ describe("POST /api/admin/export/sheets", () => {
     expect(sent.token).toBe("tok-123");
     expect(sent.campaignName).toBe("ATVNCG2026");
     expect(sent.orders).toHaveLength(1);
+    expect(sent.products).toEqual([
+      expect.objectContaining({ id: 10, shortLabel: "Áo · (L)", need: 1, bought: 0 }),
+      expect.objectContaining({ id: 11, shortLabel: "Món chưa ai đặt", need: 0, bought: 0 }),
+    ]);
   });
 
   it("trả 502 với thông báo rõ ràng khi Apps Script trả 403 chưa cấp quyền", async () => {

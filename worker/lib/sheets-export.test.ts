@@ -142,6 +142,45 @@ describe("buildSheetsExportPayload", () => {
     ]);
   });
 
+  it("xuất đủ sản phẩm đang mở bán kể cả món chưa có đơn hoặc nhập kho (need = 0, bought = 0) và loại bỏ sản phẩm isActive = false", () => {
+    const payload = buildSheetsExportPayload({
+      campaign: { id: 3, name: "ATVNCG2026" },
+      generatedAt: 1_764_460_800_000,
+      products: [
+        { id: 10, name: "Cờ cầm tay", variant: null, kind: "merch", collection: "Phụ kiện", isActive: true },
+        { id: 11, name: "Món chưa ai đặt", variant: "Size M", kind: "merch", collection: "Áo", isActive: true },
+        { id: 12, name: "Món đã ngừng bán", variant: null, kind: "merch", collection: "Áo", isActive: false },
+      ],
+      orders: [
+        {
+          id: 1,
+          code: 1,
+          socialName: "@fan_1",
+          total: 200_000,
+          fulfillment: "concert_day3",
+          paymentStatus: "paid",
+          paymentMethod: "cash",
+          status: "pending",
+          cancelledAt: null,
+        },
+      ],
+      orderItems: [
+        { orderId: 1, productId: 10, name: "Cờ cầm tay", quantity: 1 },
+        // Đơn cũ còn chứa món đã ngừng bán -> giữ ở extraItems thay vì rớt mất dữ liệu
+        { orderId: 1, productId: 12, name: "Món đã ngừng bán", quantity: 2 },
+      ],
+      restockBatches: [],
+      restockItems: [],
+    });
+
+    expect(payload.products).toEqual([
+      expect.objectContaining({ id: 10, shortLabel: "Cờ cầm tay", need: 1, bought: 0 }),
+      expect.objectContaining({ id: 11, shortLabel: "Món chưa ai đặt · (M)", need: 0, bought: 0 }),
+    ]);
+    expect(payload.orders[0]?.quantities).toEqual({ "10": 1 });
+    expect(payload.orders[0]?.extraItems).toEqual([{ name: "Món đã ngừng bán", quantity: 2 }]);
+  });
+
   it("neutralize payload có công thức ở campaignName, sản phẩm, món ngoài danh mục và ghi chú kho", () => {
     const payload = buildSheetsExportPayload({
       campaign: { id: 1, name: "=HYPERLINK(\"https://evil.example\")" },

@@ -41,9 +41,10 @@ export const exportRoutes = new Hono<AppEnv>().post("/sheets", async (c) => {
         variant: products.variant,
         kind: products.kind,
         collection: products.collection,
+        isActive: products.isActive,
       })
       .from(products)
-      .where(eq(products.campaignId, campaignId))
+      .where(and(eq(products.campaignId, campaignId), eq(products.isActive, true)))
       .orderBy(asc(products.collection), asc(products.name), asc(products.id)),
     db
       .select({
