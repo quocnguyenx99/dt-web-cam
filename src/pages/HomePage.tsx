@@ -1,5 +1,6 @@
 import { MapPinIcon, ReceiptTextIcon, SearchIcon, ShoppingBagIcon } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router";
+import { safeHttpUrl } from "@shared/schemas";
 import { PublicShell } from "@/components/public/public-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatTime } from "@/lib/format";
@@ -18,6 +19,7 @@ export default function HomePage() {
   if (legacyName) return <Navigate to={`/tra-cuu?name=${encodeURIComponent(legacyName)}`} replace />;
 
   const open = campaigns.data?.filter((c) => c.isOpen) ?? [];
+  const contactUrl = safeHttpUrl(shop.data?.contactUrl);
 
   return (
     <PublicShell title="Đặt hàng" back={false}>
@@ -78,9 +80,9 @@ export default function HomePage() {
         </section>
       )}
 
-      {shop.data?.contactUrl && (
+      {contactUrl && (
         <a
-          href={shop.data.contactUrl}
+          href={contactUrl}
           target="_blank"
           rel="noreferrer"
           className="inline-flex min-h-11 items-center justify-center self-center px-3 text-center text-sm font-bold text-foreground underline underline-offset-4"

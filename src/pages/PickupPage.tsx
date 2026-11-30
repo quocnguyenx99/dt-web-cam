@@ -1,6 +1,7 @@
 import { ClockIcon, MapPinIcon, NavigationIcon } from "lucide-react";
 import { useEffect } from "react";
 import { useSearchParams } from "react-router";
+import { safeHttpUrl } from "@shared/schemas";
 import type { PublicCampaign } from "@shared/types";
 import { PublicShell } from "@/components/public/public-shell";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { usePublicCampaigns } from "@/lib/public-api";
 
 export function mapsLink(c: Pick<PublicCampaign, "pickupLat" | "pickupLng" | "pickupMapsUrl">): string | null {
   if (c.pickupLat !== null && c.pickupLng !== null) return `https://www.google.com/maps/search/?api=1&query=${c.pickupLat},${c.pickupLng}`;
-  return c.pickupMapsUrl;
+  return safeHttpUrl(c.pickupMapsUrl);
 }
 
 /** Bản đồ xem trước bằng OpenStreetMap (không cần khoá API). */

@@ -18,7 +18,7 @@ import type {
   PublicShopInfo,
   PublicTrackResult,
 } from "../../shared/types";
-import { campaigns, customers, orderEvents, orderItems, orders, products } from "../db/schema";
+import { campaigns, customers, orderEvents, orders, products } from "../db/schema";
 import {
   type DB,
   eventRows,
@@ -27,8 +27,7 @@ import {
   findOrderSummaries,
   getAccountCampaignUsage,
   getSettings,
-  insertOrderWithNumber,
-  itemInsertValues,
+  insertOrderBatchWithNumber,
 } from "../lib/db";
 import {
   BusinessError,
@@ -245,31 +244,34 @@ export const publicRoutes = new Hono<AppEnv>()
 
     // Đơn mới không tính phí cam (fee = 0), áp dụng khuyến mãi >= 4 món giảm 20.000đ
     const totals = calcTotals(items, "per_item", 0);
-    const order = await insertOrderWithNumber(db, {
-      campaignId: campaign.id,
-      customerId: customer.id,
-      source: "customer",
-      status: "pending",
-      fulfillment: input.fulfillment,
-      recipientName: null,
-      recipientPhone: null,
-      recipientAddress: null,
-      customerNote: input.customerNote,
-      feeMode: "per_item",
-      feeRate: 0,
-      feeAmount: 0,
-      discountAmount: totals.discountAmount,
-      subtotal: totals.subtotal,
-      total: totals.total,
-      createdAt: now,
-      updatedAt: now,
-    });
-    await db.batch([
-      db.insert(orderItems).values(itemInsertValues(order.id, items)),
-      db.insert(orderEvents).values(eventRows(order.id, "Khách tự đặt", [{ action: "create", fromValue: null, toValue: null }], now)),
-    ]);
+    const order = await insertOrderBatchWithNumber(
+      db,
+      {
+        campaignId: campaign.id,
+        customerId: customer.id,
+        source: "customer",
+        status: "pending",
+        fulfillment: input.fulfillment,
+        recipientName: null,
+        recipientPhone: null,
+        recipientAddress: null,
+        customerNote: input.customerNote,
+        feeMode: "per_item",
+        feeRate: 0,
+        feeAmount: 0,
+        discountAmount: totals.discountAmount,
+        subtotal: totals.subtotal,
+        total: totals.total,
+        createdAt: now,
+        updatedAt: now,
+      },
+      items,
+      "Khách tự đặt",
+      [{ action: "create", fromValue: null, toValue: null }],
+      now,
+    );
 
-    // Hậu kiểm hạn mức ngay sau khi chèn: chỉ đếm các đơn đi trước (id < order.id) để đơn đến trước giữ chỗ, đơn sau tự huỷ
+    // Hậu kiểm hạn mức ngay sau khi chèn: vì đơn + items đã chèn nguyên tử trong 1 batch, chỉ đếm các đơn đi trước (id < order.id) để đơn đầu giữ chỗ, đơn sau tự huỷ
     const usageExcludingCurrent = await getAccountCampaignUsage(db, campaign.id, customer.id, { beforeOrderId: order.id });
     await enforcePostInsertPurchaseLimit({
       usageExcludingCurrent,

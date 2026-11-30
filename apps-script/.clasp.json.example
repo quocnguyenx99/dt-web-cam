@@ -1,7 +1,7 @@
 {
-  "scriptId": "1MeCs7if6EG_sEJGHqAe54xv9sj12DKs5EBXTIeGUFUA_FeMaqw1aKoVI",
+  "scriptId": "YOUR_APPS_SCRIPT_ID",
   "rootDir": ".",
-  "parentId": "1tCkAkWTvBprFZwj6rlC6OmDIR65K6cbQzqp1xcbg9R4",
+  "parentId": "YOUR_SPREADSHEET_ID",
   "scriptExtensions": [
     ".js",
     ".gs"

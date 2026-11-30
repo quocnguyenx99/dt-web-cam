@@ -18,6 +18,14 @@ import type { AppEnv } from "./types";
 const app = new Hono<AppEnv>();
 
 app.use("*", async (c, next) => {
+  await next();
+  c.res.headers.set("X-Content-Type-Options", "nosniff");
+  c.res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  c.res.headers.set("X-Frame-Options", "DENY");
+  c.res.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+});
+
+app.use("*", async (c, next) => {
   c.set("db", createDb(c.env.DB));
   const actor = c.req.header("x-actor");
   c.set("actor", actor ? decodeURIComponent(actor).trim().slice(0, 40) || null : null);

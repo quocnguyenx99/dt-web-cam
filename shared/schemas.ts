@@ -22,6 +22,25 @@ const optionalText = (max: number) =>
     .nullable()
     .transform((v) => (v ? v : null));
 
+/** Chỉ cho phép URL http:// hoặc https:// (trả về null nếu rỗng hoặc protocol nguy hiểm như javascript:/data:). */
+export function safeHttpUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+const optionalHttpUrl = (max: number) =>
+  optionalText(max).refine(
+    (v) => v === null || safeHttpUrl(v) !== null,
+    "Liên kết chỉ hỗ trợ http:// hoặc https://",
+  );
+
 /** Key ảnh tải lên R2 luôn nằm trong thư mục `products/` với đuôi ảnh hợp lệ. */
 export const UPLOAD_IMAGE_KEY_RE = /^products\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)$/i;
 export const uploadImageKeySchema = z
@@ -75,7 +94,7 @@ export const campaignInputSchema = z.object({
   pickupImageKey: optionalUploadImageKeySchema,
   pickupLat: z.number().min(-90).max(90).nullable().optional().transform((v) => v ?? null),
   pickupLng: z.number().min(-180).max(180).nullable().optional().transform((v) => v ?? null),
-  pickupMapsUrl: optionalText(500),
+  pickupMapsUrl: optionalHttpUrl(500),
   /** Danh sách ảnh điểm nhận hàng (theo thứ tự hiển thị) */
   pickupPhotos: z.array(pickupPhotoInputSchema).max(30).optional(),
   /** Chỉ dùng khi tạo đợt: sao chép danh sách món từ đợt này */
@@ -253,7 +272,7 @@ export type RestockBatchUpdateInput = z.input<typeof restockBatchUpdateSchema>;
 
 export const settingsSchema = z.object({
   shopName: z.string().trim().min(1).max(80),
-  contactUrl: optionalText(300),
+  contactUrl: optionalHttpUrl(300),
   contactNote: optionalText(300),
   purchaseRules: optionalText(2000),
   feeMode: z.enum(FEE_MODES).default("per_item"),

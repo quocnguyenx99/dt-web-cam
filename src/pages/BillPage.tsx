@@ -3,6 +3,7 @@ import { type CSSProperties, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { isConcertFulfillment } from "@shared/constants";
+import { safeHttpUrl } from "@shared/schemas";
 import { PublicShell } from "@/components/public/public-shell";
 import { Receipt } from "@/components/public/receipt";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export default function BillPage() {
   const justPlaced = (useLocation().state as { justPlaced?: boolean } | null)?.justPlaced === true;
   const bill = useBill(code, params.get("k"));
   const shop = usePublicShop().data;
+  const contactUrl = safeHttpUrl(shop?.contactUrl);
   const receiptRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
 
@@ -127,14 +129,14 @@ export default function BillPage() {
             </Button>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            {shop?.contactUrl && (
+            {contactUrl && (
               <Button asChild variant="outline" className="min-h-11 font-bold text-foreground">
-                <a href={shop.contactUrl} target="_blank" rel="noreferrer">
+                <a href={contactUrl} target="_blank" rel="noreferrer">
                   <MessageCircleIcon /> Nhắn shop
                 </a>
               </Button>
             )}
-            <Button asChild variant="outline" className={cn("min-h-11 font-bold text-foreground", !shop?.contactUrl && "col-span-2")}>
+            <Button asChild variant="outline" className={cn("min-h-11 font-bold text-foreground", !contactUrl && "col-span-2")}>
               <Link to="/">
                 <HomeIcon /> Về trang chủ
               </Link>

@@ -59,7 +59,7 @@ describe("POST /api/admin/export/sheets", () => {
     expect(res.status).toBe(500);
   });
 
-  it("gửi payload lên Apps Script Web App và trả spreadsheetUrl (giữ cả sản phẩm chưa có đơn với need = 0, bought = 0)", async () => {
+  it("gửi payload lên Apps Script Web App kèm AbortSignal timeout và trả spreadsheetUrl (giữ cả sản phẩm chưa có đơn với need = 0, bought = 0)", async () => {
     const selectMock = vi
       .fn()
       // 1. findCampaign
@@ -67,8 +67,8 @@ describe("POST /api/admin/export/sheets", () => {
       // 2. products
       .mockReturnValueOnce(
         chainableResult([
-          { id: 10, name: "Áo", variant: "Size L", kind: "merch", collection: null, isActive: true },
-          { id: 11, name: "Món chưa ai đặt", variant: null, kind: "merch", collection: null, isActive: true },
+          { id: 10, name: "Áo", variant: "Size L", kind: "merch", collection: null },
+          { id: 11, name: "Món chưa ai đặt", variant: null, kind: "merch", collection: null },
         ]),
       )
       // 3. orders
@@ -129,6 +129,7 @@ describe("POST /api/admin/export/sheets", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe("https://script.google.com/macros/s/demo/exec");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
     const sent = JSON.parse(String(init?.body));
     expect(sent.token).toBe("tok-123");
     expect(sent.campaignName).toBe("ATVNCG2026");
@@ -137,6 +138,35 @@ describe("POST /api/admin/export/sheets", () => {
       expect.objectContaining({ id: 10, shortLabel: "Áo · (L)", need: 1, bought: 0 }),
       expect.objectContaining({ id: 11, shortLabel: "Món chưa ai đặt", need: 0, bought: 0 }),
     ]);
+  });
+
+  it("trả 504 với thông báo rõ ràng khi Apps Script quá thời gian chờ (TimeoutError)", async () => {
+    const selectMock = vi
+      .fn()
+      .mockReturnValueOnce(chainableResult({ id: 3, name: "ATVNCG2026" }))
+      .mockReturnValueOnce(chainableResult([]))
+      .mockReturnValueOnce(chainableResult([]))
+      .mockReturnValueOnce(chainableResult([]))
+      .mockReturnValueOnce(chainableResult([]))
+      .mockReturnValueOnce(chainableResult([]));
+
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+
+    const app = createTestApp({ select: selectMock });
+
+    const res = await app.request(
+      "/api/admin/export/sheets",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ campaignId: 3 }),
+      },
+      { APPS_SCRIPT_URL: "https://script.google.com/macros/s/demo/exec", SHEETS_EXPORT_TOKEN: "tok-123" },
+    );
+
+    expect(res.status).toBe(504);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("25 giây");
   });
 
   it("trả 502 với thông báo rõ ràng khi Apps Script trả 403 chưa cấp quyền", async () => {

@@ -1,3 +1,7 @@
+/// <reference types="node" />
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as dbLib from "../lib/db";
@@ -20,6 +24,87 @@ function makePublicTestApp(mockDb: unknown) {
     return c.json({ error: "Internal error" }, 500);
   });
   return app;
+}
+
+/** Tạo D1Database in-memory từ node:sqlite và chạy toàn bộ migrations để test batch + race condition thật. */
+function createInMemoryD1() {
+  const sqlite = new DatabaseSync(":memory:");
+  const migrationsDir = path.resolve(process.cwd(), "migrations");
+  const sqlFiles = fs
+    .readdirSync(migrationsDir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  for (const file of sqlFiles) {
+    const raw = fs.readFileSync(path.join(migrationsDir, file), "utf8");
+    for (const stmt of raw.split("--> statement-breakpoint")) {
+      const trimmed = stmt.trim();
+      if (trimmed) sqlite.exec(trimmed);
+    }
+  }
+
+  const runStatement = (sqlText: string, params: unknown[]) => {
+    const normalized = params.map((p) => (typeof p === "boolean" ? (p ? 1 : 0) : p ?? null)) as (
+      | string
+      | number
+      | bigint
+      | Uint8Array
+      | null
+    )[];
+    const stmt = sqlite.prepare(sqlText);
+    const trimmed = sqlText.trimStart().toUpperCase();
+    const returnsRows = trimmed.startsWith("SELECT") || /\bRETURNING\b/i.test(sqlText);
+    if (returnsRows) {
+      return stmt.all(...normalized) as Record<string, unknown>[];
+    }
+    stmt.run(...normalized);
+    return [] as Record<string, unknown>[];
+  };
+
+  const makeBound = (sqlText: string, params: unknown[]) => ({
+    _sql: sqlText,
+    _params: params,
+    async all() {
+      return { results: runStatement(sqlText, params), success: true, meta: {} };
+    },
+    async first() {
+      return runStatement(sqlText, params)[0] ?? null;
+    },
+    async run() {
+      return { results: runStatement(sqlText, params), success: true, meta: {} };
+    },
+    async raw() {
+      return runStatement(sqlText, params).map((row) => Object.values(row));
+    },
+  });
+
+  const d1 = {
+    prepare(sqlText: string) {
+      const unbound = makeBound(sqlText, []);
+      return {
+        ...unbound,
+        bind(...params: unknown[]) {
+          return makeBound(sqlText, params);
+        },
+      };
+    },
+    async batch(statements: ReturnType<typeof makeBound>[]) {
+      sqlite.exec("BEGIN IMMEDIATE");
+      try {
+        const out = statements.map((s) => ({
+          results: runStatement(s._sql, s._params),
+          success: true,
+          meta: {},
+        }));
+        sqlite.exec("COMMIT");
+        return out;
+      } catch (err) {
+        sqlite.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  };
+
+  return { sqlite, d1: d1 as unknown as D1Database };
 }
 
 const mockEnv = {
@@ -174,8 +259,14 @@ describe("publicRoutes PII scoping (S2) & concurrent limit check (B2)", () => {
     expect(body).not.toHaveProperty("order");
   });
 
-  it("POST /api/public/orders hậu kiểm với beforeOrderId để chỉ đơn đến sau bị huỷ khi đặt đồng thời", async () => {
-    const batchMock = vi.fn().mockResolvedValue([]);
+  it("POST /api/public/orders chèn đơn + món nguyên tử trong 1 batch và hậu kiểm với beforeOrderId", async () => {
+    const batchMock = vi
+      .fn()
+      // Batch 1: atomic insert orders + orderItems + orderEvents
+      .mockResolvedValueOnce([[{ id: 102, code: 28, accessKey: "key102" }], [], []])
+      // Batch 2: cancel order 102 + auto_cancel_limit event
+      .mockResolvedValueOnce([[], []]);
+
     const mockDb = {
       select: vi
         .fn()
@@ -203,7 +294,11 @@ describe("publicRoutes PII scoping (S2) & concurrent limit check (B2)", () => {
             }),
           }),
         }),
-      insert: vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({}) }),
+      insert: vi.fn().mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockReturnValue({}),
+        }),
+      }),
       update: vi.fn().mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({}) }) }),
       batch: batchMock,
     };
@@ -214,12 +309,6 @@ describe("publicRoutes PII scoping (S2) & concurrent limit check (B2)", () => {
       .mockResolvedValueOnce({ quantity: 0, value: 0, hasBox: false, orderCount: 0 })
       // post-insert check for order #102 sees earlier concurrent order #101 (4 items) -> exceeds limit 5
       .mockResolvedValueOnce({ quantity: 4, value: 400_000, hasBox: false, orderCount: 1 });
-
-    vi.spyOn(dbLib, "insertOrderWithNumber").mockResolvedValueOnce({
-      id: 102,
-      code: 28,
-      accessKey: "key102",
-    } as never);
 
     const app = makePublicTestApp(mockDb);
     const res = await app.request(
@@ -240,7 +329,64 @@ describe("publicRoutes PII scoping (S2) & concurrent limit check (B2)", () => {
     expect(res.status).toBe(409);
     expect(usageSpy).toHaveBeenNthCalledWith(1, mockDb, 3, 5);
     expect(usageSpy).toHaveBeenNthCalledWith(2, mockDb, 3, 5, { beforeOrderId: 102 });
-    // Batch 1 inserts order items + create event; Batch 2 cancels order 102 + records auto_cancel_limit event
     expect(batchMock).toHaveBeenCalledTimes(2);
+    // Batch đầu chứa đủ 3 câu lệnh nguyên tử: orders, orderItems, orderEvents
+    expect(batchMock.mock.calls[0][0]).toHaveLength(3);
+  });
+
+  it("chạy song song 2 request POST /api/public/orders cùng tên Threads vượt giới hạn -> chỉ đơn đầu thành công (201), đơn sau tự huỷ (409)", async () => {
+    const { sqlite, d1 } = createInMemoryD1();
+    try {
+      sqlite.exec(`
+        INSERT INTO campaigns (id, name, is_open) VALUES (3, 'ATVNCG2026', 1);
+        INSERT INTO products (id, campaign_id, name, kind, price, is_active, sold_out)
+        VALUES (10, 3, 'Áo thun', 'merch', 250000, 1, 0);
+      `);
+      const db = dbLib.createDb(d1);
+      const app = makePublicTestApp(db);
+
+      // Mỗi đơn 3 món (750.000đ) -> 1 đơn hợp lệ (<= 5 món, <= 800.000đ), 2 đơn gộp lại là 6 món / 1.500.000đ vượt giới hạn
+      const makeOrderRequest = () =>
+        app.request(
+          "/api/public/orders",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              campaignId: 3,
+              socialName: "@race_user",
+              fulfillment: "sg_pickup",
+              items: [{ productId: 10, quantity: 3 }],
+            }),
+          },
+          mockEnv as never,
+        );
+
+      const [res1, res2] = await Promise.all([makeOrderRequest(), makeOrderRequest()]);
+      const statuses = [res1.status, res2.status];
+      expect(statuses).toEqual([201, 409]);
+
+      const errBody = (await res2.json()) as { error: string };
+      expect(errBody.error).toContain("chưa đúng rule mua hàng");
+
+      // Kiểm tra trong DB chỉ có đúng 1 đơn còn hiệu lực (cancelled_at IS NULL) và tổng số lượng = 3
+      const ordersInDb = sqlite
+        .prepare("SELECT id, code, cancelled_at FROM orders ORDER BY id ASC")
+        .all() as { id: number; code: number; cancelled_at: number | null }[];
+      expect(ordersInDb).toHaveLength(2);
+      expect(ordersInDb[0].cancelled_at).toBeNull();
+      expect(ordersInDb[1].cancelled_at).not.toBeNull();
+
+      const customer = sqlite.prepare("SELECT id FROM customers WHERE name_normalized = 'race_user'").get() as { id: number };
+      const finalUsage = await dbLib.getAccountCampaignUsage(db, 3, customer.id);
+      expect(finalUsage).toMatchObject({ quantity: 3, value: 750_000, orderCount: 1 });
+
+      const cancelEvents = sqlite
+        .prepare("SELECT order_id, action FROM order_events WHERE action = 'auto_cancel_limit'")
+        .all() as { order_id: number; action: string }[];
+      expect(cancelEvents).toEqual([{ order_id: ordersInDb[1].id, action: "auto_cancel_limit" }]);
+    } finally {
+      sqlite.close();
+    }
   });
 });

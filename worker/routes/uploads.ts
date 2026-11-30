@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { UPLOAD_IMAGE_KEY_RE } from "../../shared/schemas";
 import { detectImageType } from "../lib/image-magic";
 import type { AppEnv } from "../types";
 
@@ -22,12 +23,19 @@ export const uploadRoutes = new Hono<AppEnv>().post("/", async (c) => {
 
 /** Ảnh công khai (khách cũng xem). Key là UUID nên cache vĩnh viễn được. */
 export const imageRoutes = new Hono<AppEnv>().get("/*", async (c) => {
-  const key = decodeURIComponent(c.req.path.replace(/^\/img\//, ""));
+  let key: string;
+  try {
+    key = decodeURIComponent(c.req.path.replace(/^\/img\//, ""));
+  } catch {
+    return c.notFound();
+  }
+  if (!UPLOAD_IMAGE_KEY_RE.test(key)) return c.notFound();
   const obj = await c.env.IMAGES.get(key);
   if (!obj) return c.notFound();
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
   headers.set("etag", obj.httpEtag);
   headers.set("cache-control", "public, max-age=31536000, immutable");
+  headers.set("x-content-type-options", "nosniff");
   return new Response(obj.body, { headers });
 });

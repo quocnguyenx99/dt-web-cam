@@ -4,3 +4,4 @@ dist
 .dev.vars
 *.local
 apps-script/SetupOnce.js
+apps-script/.clasp.json

@@ -223,7 +223,43 @@ export async function insertOrderWithNumber(db: DB, values: Omit<typeof orders.$
   throw new Error("Không tạo được số đơn");
 }
 
-export function itemInsertValues(orderId: number, items: ItemRow[]) {
+/** Chèn đơn + danh sách món + sự kiện tạo đơn trong một D1 batch nguyên tử (cùng transaction). */
+export async function insertOrderBatchWithNumber(
+  db: DB,
+  values: Omit<typeof orders.$inferInsert, "code" | "accessKey">,
+  items: ItemRow[],
+  actor: string | null,
+  events: EventDraft[],
+  now: number,
+) {
+  if (!items.length) throw new Error("Đơn hàng phải có ít nhất 1 món");
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const accessKey = generateAccessKey();
+    const orderIdRef = sql<number>`(select ${orders.id} from ${orders} where ${orders.accessKey} = ${accessKey} order by ${orders.id} desc limit 1)`;
+    try {
+      const [inserted] = await db.batch([
+        db
+          .insert(orders)
+          .values({
+            ...values,
+            code: sql`(select coalesce(max(${orders.code}), 0) + 1 from ${orders})`,
+            accessKey,
+          })
+          .returning(),
+        db.insert(orderItems).values(itemInsertValues(orderIdRef, items)),
+        db.insert(orderEvents).values(eventRows(orderIdRef, actor, events, now)),
+      ]);
+      const order = inserted[0];
+      if (!order) throw new Error("Không tạo được đơn hàng");
+      return order;
+    } catch (err) {
+      if (!String(err).includes("UNIQUE")) throw err;
+    }
+  }
+  throw new Error("Không tạo được số đơn");
+}
+
+export function itemInsertValues(orderId: number | SQL<number>, items: ItemRow[]) {
   return items.map((i) => ({
     orderId,
     productId: i.productId,
@@ -237,6 +273,6 @@ export function itemInsertValues(orderId: number, items: ItemRow[]) {
   }));
 }
 
-export function eventRows(orderId: number, actor: string | null, drafts: EventDraft[], now: number) {
+export function eventRows(orderId: number | SQL<number>, actor: string | null, drafts: EventDraft[], now: number) {
   return drafts.map((d) => ({ orderId, actor, createdAt: now, ...d }));
 }

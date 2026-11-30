@@ -41,7 +41,6 @@ export const exportRoutes = new Hono<AppEnv>().post("/sheets", async (c) => {
         variant: products.variant,
         kind: products.kind,
         collection: products.collection,
-        isActive: products.isActive,
       })
       .from(products)
       .where(and(eq(products.campaignId, campaignId), eq(products.isActive, true)))
@@ -122,9 +121,14 @@ export const exportRoutes = new Hono<AppEnv>().post("/sheets", async (c) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: exportToken, ...payload }),
       redirect: "follow",
+      signal: AbortSignal.timeout(25_000),
     });
   } catch (err) {
     console.error("Failed to call Apps Script Web App:", err);
+    const errName = typeof err === "object" && err !== null && "name" in err ? String(err.name) : "";
+    if (errName === "TimeoutError" || errName === "AbortError") {
+      return c.json({ error: "Google Apps Script phản hồi quá lâu (quá 25 giây), vui lòng thử lại" }, 504);
+    }
     return c.json({ error: "Không thể kết nối tới Google Apps Script" }, 502);
   }
 
