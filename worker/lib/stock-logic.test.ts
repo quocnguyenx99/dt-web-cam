@@ -47,6 +47,15 @@ describe("computeCombinedStock", () => {
     expect(res.summary.totalMissing).toBe(3);
   });
 
+  it("loại dòng productId null (món ngoài danh mục / đã xoá) khỏi totalNeed để khớp tổng theo sản phẩm", () => {
+    const lines = [line(1, 1, 2), line(2, null, 4)];
+    const res = computeCombinedStock([1], 2, lines, []);
+    const rowNeedSum = [...res.byProduct.values()].reduce((sum, fig) => sum + fig.need, 0);
+    expect(res.summary.totalNeed).toBe(2);
+    expect(res.summary.totalNeed).toBe(rowNeedSum);
+    expect(res.summary.totalMissing).toBe(2);
+  });
+
   it("vẫn cộng được tồn từ bảng stock_moves cũ (nếu có)", () => {
     const lines = [line(1, 1, 5)];
     const restocks: RestockQtyLine[] = [{ productId: 1, quantity: 2 }];

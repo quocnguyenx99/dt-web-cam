@@ -157,9 +157,27 @@ export interface PublicOrder {
   items: { name: string; imageKey: string | null; unitPrice: number; quantity: number; lineTotal: number }[];
 }
 
+/** Tóm tắt tối thiểu khi tra cứu theo social name — không lộ PII hay accessKey. */
+export interface PublicLookupOrder {
+  code: number;
+  status: OrderStatus;
+  cancelled: boolean;
+  createdAt: number;
+  itemCount: number;
+  itemSummary: string;
+  total: number;
+  paymentStatus: PaymentStatus;
+}
+
 export interface PublicLookupResult {
   socialName: string;
-  orders: PublicOrder[];
+  orders: PublicLookupOrder[];
+}
+
+/** Kết quả tra 1 đơn bằng số đơn + social name: chỉ trả code & accessKey để chuyển tới bill. */
+export interface PublicTrackResult {
+  code: number;
+  accessKey: string;
 }
 
 /** Kết quả khách đặt hàng: dùng để mở bill. */

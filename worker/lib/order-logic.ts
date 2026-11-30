@@ -3,6 +3,7 @@ import { getExpiredFulfillmentMessage, isFulfillmentAvailable } from "../../shar
 import { calcTotals } from "../../shared/pricing";
 import { type AccountPurchaseUsage, type CartPurchaseLine, evaluatePurchaseRules } from "../../shared/purchase-rules";
 import type { OrderLineInput, OrderStateInput } from "../../shared/schemas";
+import type { OrderItem, OrderSummary, PublicLookupOrder } from "../../shared/types";
 
 /** Logic nghiệp vụ thuần (không đụng DB) để dễ test. */
 
@@ -246,7 +247,7 @@ export interface ItemUpdateOutcome {
   total: number;
   /** Thêm món vào đơn "Đã soạn xong" → lùi về "Đang soạn" */
   revertedToPreparing: boolean;
-  /** Đơn đã thu mà tổng tăng → về "Chưa thu", giữ paidAmount để biết còn thiếu bao nhiêu */
+  /** Đơn đã thu mà tổng tăng → về "Chưa thu\", giữ paidAmount để biết còn thiếu bao nhiêu */
   revertedToUnpaid: boolean;
   extraToCollect: number;
 }
@@ -305,10 +306,33 @@ export function maskPhone(phone: string | null): string | null {
   return `${digits.slice(0, 2)}${"*".repeat(digits.length - 4)}${digits.slice(-2)}`;
 }
 
-/** Che địa chỉ: chỉ giữ phần sau dấu phẩy cuối cùng (quận/thành phố). */
+/** Che địa chỉ: luôn ẩn phần đường/số nhà, chỉ giữ quận/thành phố (tối đa 2 phần cuối). */
 export function maskAddress(address: string | null): string | null {
   if (!address) return null;
   const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
   if (parts.length <= 1) return "***";
+  if (parts.length === 2) return `***, ${parts[1]}`;
   return `***, ${parts.slice(-2).join(", ")}`;
+}
+
+export function summarizeOrderItems(items: Pick<OrderItem, "name" | "quantity">[]): string {
+  if (!items.length) return "";
+  return items.map((i) => (i.quantity > 1 ? `${i.name} ×${i.quantity}` : i.name)).join(", ");
+}
+
+/** Tóm tắt đơn tối thiểu cho endpoint tra cứu bằng tên (không kèm PII hay accessKey). */
+export function toPublicLookupOrder(
+  o: Pick<OrderSummary, "code" | "status" | "cancelledAt" | "createdAt" | "total" | "paymentStatus">,
+  items: Pick<OrderItem, "name" | "quantity">[],
+): PublicLookupOrder {
+  return {
+    code: o.code,
+    status: o.status,
+    cancelled: o.cancelledAt !== null,
+    createdAt: o.createdAt,
+    itemCount: items.reduce((sum, i) => sum + i.quantity, 0),
+    itemSummary: summarizeOrderItems(items),
+    total: o.total,
+    paymentStatus: o.paymentStatus,
+  };
 }

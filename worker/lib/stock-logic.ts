@@ -33,7 +33,7 @@ export interface CombinedStockResult {
 
 /**
  * Tính số liệu kho gộp toàn đợt (không tách theo nơi nhận):
- * - Cần mua = tổng SL trong các đơn chưa huỷ
+ * - Cần mua = tổng SL trong các đơn chưa huỷ (chỉ tính sản phẩm thuộc danh mục đợt)
  * - Đã mua = tổng SL từ các lần nhập hàng (+ stock_moves cũ nếu có)
  * - Còn thiếu = max(0, cần mua − đã mua)
  * - Dư = max(0, đã mua − cần mua)
@@ -52,11 +52,12 @@ export function computeCombinedStock(
 
   let totalNeed = 0;
   for (const l of lines) {
-    if (l.cancelled) continue;
-    totalNeed += l.quantity;
-    if (l.productId === null) continue;
+    if (l.cancelled || l.productId === null) continue;
     const fig = byProduct.get(l.productId);
-    if (fig) fig.need += l.quantity;
+    if (fig) {
+      fig.need += l.quantity;
+      totalNeed += l.quantity;
+    }
   }
 
   for (const r of restockLines) {

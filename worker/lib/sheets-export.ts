@@ -1,5 +1,19 @@
 import { type Fulfillment, type OrderStatus, type PaymentMethod, type PaymentStatus, type ProductKind, STATUS_SHORT } from "../../shared/constants";
 
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+/** Chặn formula injection khi xuất sang Google Sheets bằng cách thêm dấu nháy đơn ở đầu chuỗi nguy hiểm. */
+export function sanitizeSheetCell(value: string): string {
+  if (value.length > 0 && (FORMULA_PREFIX_RE.test(value) || FORMULA_PREFIX_RE.test(value.trimStart()))) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+function sanitizeOptionalSheetCell(value: string | null): string | null {
+  return value === null ? null : sanitizeSheetCell(value);
+}
+
 export interface ExportCampaignInput {
   id: number;
   name: string;
@@ -175,11 +189,11 @@ export function buildSheetsExportPayload(input: {
 
   const products: SheetsExportProduct[] = input.products.map((p) => ({
     id: p.id,
-    name: p.name,
-    variant: p.variant,
-    shortLabel: buildShortProductLabel(p.name, p.variant),
+    name: sanitizeSheetCell(p.name),
+    variant: sanitizeOptionalSheetCell(p.variant),
+    shortLabel: sanitizeSheetCell(buildShortProductLabel(p.name, p.variant)),
     kind: p.kind,
-    collection: p.collection,
+    collection: sanitizeOptionalSheetCell(p.collection),
     need: needByProduct.get(p.id) ?? 0,
     bought: boughtByProduct.get(p.id) ?? 0,
   }));
@@ -193,23 +207,24 @@ export function buildSheetsExportPayload(input: {
         const key = String(item.productId);
         quantities[key] = (quantities[key] ?? 0) + item.quantity;
       } else {
-        extraMap.set(item.name, (extraMap.get(item.name) ?? 0) + item.quantity);
+        const safeName = sanitizeSheetCell(item.name);
+        extraMap.set(safeName, (extraMap.get(safeName) ?? 0) + item.quantity);
       }
     }
 
     return {
       code: o.code,
-      socialName: o.socialName,
+      socialName: sanitizeSheetCell(o.socialName),
       quantities,
       extraItems: [...extraMap.entries()].map(([name, quantity]) => ({ name, quantity })),
       total: o.total,
       fulfillment: o.fulfillment,
-      fulfillmentLabel: formatSheetFulfillmentLabel(o.fulfillment),
+      fulfillmentLabel: sanitizeSheetCell(formatSheetFulfillmentLabel(o.fulfillment)),
       paymentStatus: o.paymentStatus,
       paymentMethod: o.paymentMethod,
-      paymentLabel: formatSheetPaymentLabel(o.paymentStatus, o.paymentMethod),
+      paymentLabel: sanitizeSheetCell(formatSheetPaymentLabel(o.paymentStatus, o.paymentMethod)),
       status: o.status,
-      statusLabel: STATUS_SHORT[o.status],
+      statusLabel: sanitizeSheetCell(STATUS_SHORT[o.status]),
     };
   });
 
@@ -217,14 +232,14 @@ export function buildSheetsExportPayload(input: {
     .sort((a, b) => a.batchNumber - b.batchNumber || a.id - b.id)
     .map((b) => ({
       batchNumber: b.batchNumber,
-      label: `Lần mua ${b.batchNumber}`,
+      label: sanitizeSheetCell(`Lần mua ${b.batchNumber}`),
       createdAt: b.createdAt,
-      note: b.note,
+      note: sanitizeOptionalSheetCell(b.note),
       quantities: batchQuantitiesByBatchId.get(b.id) ?? {},
     }));
 
   return {
-    campaignName: input.campaign.name,
+    campaignName: sanitizeSheetCell(input.campaign.name),
     generatedAt: input.generatedAt ?? Date.now(),
     products,
     orders,

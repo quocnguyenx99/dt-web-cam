@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `restock_batches_campaign_batch_uq` ON `restock_batches` (`campaign_id`,`batch_number`);

@@ -16,6 +16,7 @@ import type {
   PublicProduct,
   PublicPurchaseUsage,
   PublicShopInfo,
+  PublicTrackResult,
 } from "../../shared/types";
 import { campaigns, customers, orderEvents, orderItems, orders, products } from "../db/schema";
 import {
@@ -35,6 +36,7 @@ import {
   maskAddress,
   maskPhone,
   resolveItems,
+  toPublicLookupOrder,
   validatePublicFulfillment,
   validatePublicOrderProducts,
 } from "../lib/order-logic";
@@ -267,8 +269,8 @@ export const publicRoutes = new Hono<AppEnv>()
       db.insert(orderEvents).values(eventRows(order.id, "Khách tự đặt", [{ action: "create", fromValue: null, toValue: null }], now)),
     ]);
 
-    // Hậu kiểm hạn mức ngay sau khi chèn để chặn vượt quota khi có 2 request chạy đồng thời
-    const usageExcludingCurrent = await getAccountCampaignUsage(db, campaign.id, customer.id, order.id);
+    // Hậu kiểm hạn mức ngay sau khi chèn: chỉ đếm các đơn đi trước (id < order.id) để đơn đến trước giữ chỗ, đơn sau tự huỷ
+    const usageExcludingCurrent = await getAccountCampaignUsage(db, campaign.id, customer.id, { beforeOrderId: order.id });
     await enforcePostInsertPurchaseLimit({
       usageExcludingCurrent,
       incomingItems: incomingLines,
@@ -297,7 +299,7 @@ export const publicRoutes = new Hono<AppEnv>()
     const [order] = await publicOrders(db, [summary]);
     return c.json(order);
   })
-  /** Tra 1 đơn bằng số đơn + social name. */
+  /** Tra 1 đơn bằng số đơn + social name: chỉ trả code + accessKey để mở trang bill. */
   .post("/track", validate("json", trackSchema), async (c) => {
     const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại");
     if (blocked) return blocked;
@@ -312,10 +314,9 @@ export const publicRoutes = new Hono<AppEnv>()
       1,
     );
     if (!summary) return c.json({ error: NOT_FOUND }, 404);
-    const [order] = await publicOrders(db, [summary]);
-    return c.json({ order, accessKey: summary.accessKey });
+    return c.json<PublicTrackResult>({ code: summary.code, accessKey: summary.accessKey });
   })
-  /** Tra tất cả đơn bằng social name. */
+  /** Tra danh sách đơn tối thiểu bằng social name (không trả PII hay accessKey). */
   .post("/lookup", validate("json", lookupSchema), async (c) => {
     const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại");
     if (blocked) return blocked;
@@ -326,5 +327,12 @@ export const publicRoutes = new Hono<AppEnv>()
     if (!customer) return c.json({ error: "Không tìm thấy đơn hàng với tên này" }, 404);
 
     const summaries = await findOrderSummaries(db, eq(orders.customerId, customer.id), "desc", 100);
-    return c.json<PublicLookupResult>({ socialName: customer.socialName, orders: await publicOrders(db, summaries) });
+    const items = await findOrderItems(
+      db,
+      summaries.map((o) => o.id),
+    );
+    return c.json<PublicLookupResult>({
+      socialName: customer.socialName,
+      orders: summaries.map((o) => toPublicLookupOrder(o, items.get(o.id) ?? [])),
+    });
   });

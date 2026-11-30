@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { AccountPurchaseUsage } from "../../shared/purchase-rules";
@@ -143,19 +143,25 @@ export async function findCampaignPickupPhotos(db: DB, campaignIds: number[]): P
   return map;
 }
 
-/** Tổng số lượng, giá trị hàng (trước giảm giá) và cờ Box thẻ của 1 tài khoản trong 1 đợt bán (bỏ qua đơn đã huỷ). */
+/**
+ * Tổng số lượng, giá trị hàng (trước giảm giá) và cờ Box thẻ của 1 tài khoản trong 1 đợt bán (bỏ qua đơn đã huỷ).
+ * - `excludeOrderId`: dùng khi admin sửa đơn đang có.
+ * - `beforeOrderId`: dùng cho hậu kiểm đồng thời — chỉ đếm các đơn có id nhỏ hơn để đảm bảo 1 đơn đi trước vẫn hợp lệ.
+ */
 export async function getAccountCampaignUsage(
   db: DB,
   campaignId: number,
   customerId: number,
-  excludeOrderId?: number,
+  options?: number | { excludeOrderId?: number; beforeOrderId?: number },
 ): Promise<AccountPurchaseUsage> {
+  const opts = typeof options === "number" ? { excludeOrderId: options } : (options ?? {});
   const conditions: SQL[] = [
     eq(orders.campaignId, campaignId),
     eq(orders.customerId, customerId),
     isNull(orders.cancelledAt),
   ];
-  if (excludeOrderId) conditions.push(ne(orders.id, excludeOrderId));
+  if (opts.excludeOrderId) conditions.push(ne(orders.id, opts.excludeOrderId));
+  if (opts.beforeOrderId) conditions.push(lt(orders.id, opts.beforeOrderId));
   const row = await db
     .select({
       quantity: sql<number>`coalesce(sum(${orderItems.quantity}), 0)`,

@@ -206,7 +206,10 @@ export const restockBatches = sqliteTable(
     actor: text("actor"),
     createdAt: integer("created_at").notNull().default(now),
   },
-  (t) => [index("restock_batches_campaign_idx").on(t.campaignId, t.batchNumber)],
+  (t) => [
+    index("restock_batches_campaign_idx").on(t.campaignId, t.batchNumber),
+    uniqueIndex("restock_batches_campaign_batch_uq").on(t.campaignId, t.batchNumber),
+  ],
 );
 
 /** Từng món + số lượng trong một lần nhập hàng. */

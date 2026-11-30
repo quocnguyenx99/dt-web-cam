@@ -2,30 +2,31 @@ import { useMutation } from "@tanstack/react-query";
 import { Loader2Icon, SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import type { PublicLookupResult, PublicOrder } from "@shared/types";
+import { PAYMENT_LABEL, STATUS_SHORT } from "@shared/constants";
+import type { PublicLookupResult, PublicTrackResult } from "@shared/types";
 import { PublicShell } from "@/components/public/public-shell";
-import { Receipt } from "@/components/public/receipt";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, errorMessage } from "@/lib/api";
-import { billPath, usePublicShop } from "@/lib/public-api";
+import { formatTime, formatVnd } from "@/lib/format";
+import { billPath } from "@/lib/public-api";
 
 type Mode = "code" | "name";
 
 export default function TrackPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const shop = usePublicShop().data;
   const [mode, setMode] = useState<Mode>(params.get("name") ? "name" : "code");
   const [code, setCode] = useState(params.get("code") ?? "");
   const [name, setName] = useState(params.get("name") ?? "");
 
   const track = useMutation({
     mutationFn: (input: { code: number; name: string }) =>
-      api<{ order: PublicOrder; accessKey: string }>("/api/public/track", { method: "POST", json: input }),
-    onSuccess: (res) => navigate(billPath(res.order.code, res.accessKey)),
+      api<PublicTrackResult>("/api/public/track", { method: "POST", json: input }),
+    onSuccess: (res) => navigate(billPath(res.code, res.accessKey)),
   });
   const lookup = useMutation({
     mutationFn: (value: string) => api<PublicLookupResult>("/api/public/lookup", { method: "POST", json: { name: value } }),
@@ -85,14 +86,44 @@ export default function TrackPage() {
       </form>
 
       {mode === "name" && lookup.data && (
-        <section className="flex flex-col gap-5">
+        <section className="flex flex-col gap-3">
           <p className="font-semibold text-foreground">
             {lookup.data.socialName} có {lookup.data.orders.length} đơn.
           </p>
           {lookup.data.orders.map((o) => (
-            <div key={o.code} className="drop-shadow-[0_8px_14px_rgba(217,74,123,0.12)]">
-              <Receipt order={o} shop={shop} />
-            </div>
+            <article key={o.code} className="flex flex-col gap-2.5 rounded-3xl border border-border bg-card p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-lg font-extrabold text-foreground tabular-nums">#{o.code}</span>
+                  {o.cancelled ? (
+                    <Badge variant="cancelled">Đã huỷ</Badge>
+                  ) : (
+                    <Badge variant={o.status}>{STATUS_SHORT[o.status]}</Badge>
+                  )}
+                </div>
+                <Badge variant={o.paymentStatus === "paid" ? "paid" : "unpaid"}>
+                  {PAYMENT_LABEL[o.paymentStatus]}
+                </Badge>
+              </div>
+              <p className="text-xs font-medium text-[var(--reading-muted)]">Đặt lúc {formatTime(o.createdAt)}</p>
+              <p className="text-sm font-medium text-foreground">
+                <span className="font-bold">{o.itemCount} món:</span> {o.itemSummary || "Không có món"}
+              </p>
+              <div className="flex items-center justify-between border-t border-border/70 pt-2.5">
+                <span className="font-display text-base font-extrabold text-primary tabular-nums">{formatVnd(o.total)}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setCode(String(o.code));
+                    setMode("code");
+                  }}
+                >
+                  Xem bill chi tiết
+                </Button>
+              </div>
+            </article>
           ))}
         </section>
       )}

@@ -90,7 +90,7 @@ export const productInputSchema = z.object({
   kind: z.enum(PRODUCT_KINDS).default("merch"),
   collection: optionalText(80),
   variant: optionalText(80),
-  imageKey: optionalText(200),
+  imageKey: optionalUploadImageKeySchema,
   isActive: z.boolean().default(true),
   soldOut: z.boolean().default(false),
 });

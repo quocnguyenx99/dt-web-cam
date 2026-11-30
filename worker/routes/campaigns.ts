@@ -2,7 +2,7 @@ import { count, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { campaignInputSchema } from "../../shared/schemas";
 import type { CampaignWithCounts } from "../../shared/types";
-import { campaignPickupPhotos, campaigns, orders, products } from "../db/schema";
+import { campaignPickupPhotos, campaigns, orders, products, restockBatches, stockMoves } from "../db/schema";
 import { findCampaignPickupPhotos, isImageInUse } from "../lib/db";
 import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
@@ -118,7 +118,12 @@ export const campaignRoutes = new Hono<AppEnv>()
 
     const current = await db.select().from(campaigns).where(eq(campaigns.id, id)).get();
     const oldPhotos = (await findCampaignPickupPhotos(db, [id])).get(id) ?? [];
-    await db.batch([db.delete(products).where(eq(products.campaignId, id)), db.delete(campaigns).where(eq(campaigns.id, id))]);
+    await db.batch([
+      db.delete(restockBatches).where(eq(restockBatches.campaignId, id)),
+      db.delete(stockMoves).where(eq(stockMoves.campaignId, id)),
+      db.delete(products).where(eq(products.campaignId, id)),
+      db.delete(campaigns).where(eq(campaigns.id, id)),
+    ]);
 
     const keys = new Set<string>(oldPhotos.map((p) => p.imageKey));
     if (current?.pickupImageKey) keys.add(current.pickupImageKey);

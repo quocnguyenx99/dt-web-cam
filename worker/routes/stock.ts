@@ -28,6 +28,28 @@ async function requireCampaignProducts(db: DB, campaignId: number, productIds: n
   return new Map(found.map((p) => [p.id, p]));
 }
 
+/** Tạo lần nhập hàng với batchNumber = max + 1 theo đợt, thử lại nếu bị trùng do tạo đồng thời. */
+async function insertRestockBatchWithNumber(
+  db: DB,
+  values: { campaignId: number; note: string | null; actor: string | null; createdAt: number },
+) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await db
+        .insert(restockBatches)
+        .values({
+          ...values,
+          batchNumber: sql`(select coalesce(max(${restockBatches.batchNumber}), 0) + 1 from ${restockBatches} where ${restockBatches.campaignId} = ${values.campaignId})`,
+        })
+        .returning()
+        .get();
+    } catch (err) {
+      if (!String(err).includes("UNIQUE")) throw err;
+    }
+  }
+  throw new Error("Không tạo được số lần nhập hàng");
+}
+
 async function loadBatchDetail(db: DB, batchId: number): Promise<RestockBatch | null> {
   const batch = await db.select().from(restockBatches).where(eq(restockBatches.id, batchId)).get();
   if (!batch) return null;
@@ -202,25 +224,25 @@ export const stockRoutes = new Hono<AppEnv>()
     );
 
     const createdAt = input.createdAt ?? Date.now();
-    const inserted = await db
-      .insert(restockBatches)
-      .values({
-        campaignId: input.campaignId,
-        batchNumber: sql`(select coalesce(max(${restockBatches.batchNumber}), 0) + 1 from ${restockBatches} where ${restockBatches.campaignId} = ${input.campaignId})`,
-        note: input.note ?? null,
-        actor: c.var.actor,
-        createdAt,
-      })
-      .returning()
-      .get();
+    const inserted = await insertRestockBatchWithNumber(db, {
+      campaignId: input.campaignId,
+      note: input.note ?? null,
+      actor: c.var.actor,
+      createdAt,
+    });
 
-    await db.insert(restockItems).values(
-      input.items.map((i) => ({
-        batchId: inserted.id,
-        productId: i.productId,
-        quantity: i.quantity,
-      })),
-    );
+    try {
+      await db.insert(restockItems).values(
+        input.items.map((i) => ({
+          batchId: inserted.id,
+          productId: i.productId,
+          quantity: i.quantity,
+        })),
+      );
+    } catch (err) {
+      await db.delete(restockBatches).where(eq(restockBatches.id, inserted.id));
+      throw err;
+    }
 
     const detail = await loadBatchDetail(db, inserted.id);
     return c.json(detail, 201);

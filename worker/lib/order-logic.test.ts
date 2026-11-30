@@ -12,6 +12,7 @@ import {
   type ProductRef,
   type PublicProductRef,
   resolveItems,
+  toPublicLookupOrder,
   validatePublicFulfillment,
   validatePublicOrderProducts,
 } from "./order-logic";
@@ -249,9 +250,51 @@ describe("che thông tin trên bill công khai", () => {
     expect(maskPhone("0901 234 582")).toBe("09******82");
     expect(maskPhone(null)).toBeNull();
   });
-  it("địa chỉ chỉ giữ quận/thành phố", () => {
+  it("địa chỉ luôn che phần đường/số nhà dù chỉ có 1, 2 hay nhiều phần", () => {
     expect(maskAddress("12 Lê Lợi, P. Bến Nghé, Q.1, TP.HCM")).toBe("***, Q.1, TP.HCM");
+    expect(maskAddress("12 Lê Lợi, Q.1")).toBe("***, Q.1");
     expect(maskAddress("nhà riêng")).toBe("***");
+    expect(maskAddress(null)).toBeNull();
+  });
+});
+
+describe("toPublicLookupOrder", () => {
+  it("chỉ trả thông tin tóm tắt tối thiểu, không lộ PII hay accessKey", () => {
+    const result = toPublicLookupOrder(
+      {
+        code: 27,
+        status: "preparing",
+        cancelledAt: null,
+        createdAt: 1_764_000_000_000,
+        total: 400_000,
+        paymentStatus: "unpaid",
+      },
+      [
+        { name: "Áo thun – Đen", quantity: 2 },
+        { name: "Móc khoá", quantity: 1 },
+      ],
+    );
+
+    expect(result).toEqual({
+      code: 27,
+      status: "preparing",
+      cancelled: false,
+      createdAt: 1_764_000_000_000,
+      itemCount: 3,
+      itemSummary: "Áo thun – Đen ×2, Móc khoá",
+      total: 400_000,
+      paymentStatus: "unpaid",
+    });
+    expect(Object.keys(result).sort()).toEqual([
+      "cancelled",
+      "code",
+      "createdAt",
+      "itemCount",
+      "itemSummary",
+      "paymentStatus",
+      "status",
+      "total",
+    ]);
   });
 });
 

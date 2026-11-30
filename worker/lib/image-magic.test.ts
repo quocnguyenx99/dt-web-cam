@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickupPhotoInputSchema } from "../../shared/schemas";
+import { pickupPhotoInputSchema, productInputSchema } from "../../shared/schemas";
 import { detectImageType } from "./image-magic";
 
 describe("detectImageType", () => {
@@ -54,5 +54,24 @@ describe("pickupPhotoInputSchema imageKey prefix validation", () => {
     expect(pickupPhotoInputSchema.safeParse({ imageKey: "products/sub/photo.png" }).success).toBe(false);
     expect(pickupPhotoInputSchema.safeParse({ imageKey: "https://evil.com/x.png" }).success).toBe(false);
     expect(pickupPhotoInputSchema.safeParse({ imageKey: "products/file.svg" }).success).toBe(false);
+  });
+});
+
+describe("productInputSchema imageKey prefix validation", () => {
+  const baseProduct = { campaignId: 1, name: "Áo thun", price: 350000 };
+
+  it("chấp nhận null, chuỗi rỗng và key đúng chuẩn products/", () => {
+    expect(productInputSchema.parse({ ...baseProduct, imageKey: null }).imageKey).toBeNull();
+    expect(productInputSchema.parse({ ...baseProduct, imageKey: "  " }).imageKey).toBeNull();
+    expect(
+      productInputSchema.parse({ ...baseProduct, imageKey: "products/550e8400-e29b-41d4-a716-446655440000.webp" }).imageKey,
+    ).toBe("products/550e8400-e29b-41d4-a716-446655440000.webp");
+  });
+
+  it("từ chối key ngoài thư mục products/ hoặc path traversal / SVG", () => {
+    expect(productInputSchema.safeParse({ ...baseProduct, imageKey: "other/photo.png" }).success).toBe(false);
+    expect(productInputSchema.safeParse({ ...baseProduct, imageKey: "products/../secret.png" }).success).toBe(false);
+    expect(productInputSchema.safeParse({ ...baseProduct, imageKey: "https://evil.com/x.png" }).success).toBe(false);
+    expect(productInputSchema.safeParse({ ...baseProduct, imageKey: "products/icon.svg" }).success).toBe(false);
   });
 });
