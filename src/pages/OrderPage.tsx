@@ -56,6 +56,25 @@ function readCartStorage(campaignId: number): Cart {
   }
 }
 
+function clearCartStorage(campaignId: number) {
+  try {
+    sessionStorage.removeItem(`cart:${campaignId}`);
+  } catch {
+    // không xoá được thì bỏ qua
+  }
+}
+
+/** Chỉ đưa ?step=info về bước chọn món khi giỏ thật sự trống và chưa vừa đặt đơn thành công. */
+export function shouldRedirectEmptyInfoStep(state: {
+  placed: boolean;
+  cartReady: boolean;
+  productsReady: boolean;
+  quantity: number;
+  step: "pick" | "info";
+}): boolean {
+  return !state.placed && state.cartReady && state.productsReady && state.quantity === 0 && state.step === "info";
+}
+
 function orderFormStorageKey(campaignId: number) {
   return `order-form:${campaignId}`;
 }
@@ -155,7 +174,7 @@ function useCart(campaignId: number | undefined) {
     if (!campaignId) return;
     try {
       if (Object.keys(next).length === 0) {
-        sessionStorage.removeItem(storageKey);
+        clearCartStorage(campaignId);
       } else {
         sessionStorage.setItem(storageKey, JSON.stringify(next));
       }
@@ -177,6 +196,7 @@ export default function OrderPage() {
   const products = usePublicProducts(campaign?.isOpen ? campaign.id : undefined);
   const [cart, setCart, cartReady] = useCart(campaign?.id);
   const step: "pick" | "info" = params.get("step") === "info" ? "info" : "pick";
+  const placedRef = useRef(false);
 
   const lines = useMemo(
     () =>
@@ -219,9 +239,18 @@ export default function OrderPage() {
     setParams(next, { replace: true });
   }
 
-  // Nếu vào thẳng ?step=info khi giỏ trống thì đưa về bước chọn món (replace để không kẹt history)
+  // Nếu vào thẳng ?step=info khi giỏ trống thì đưa về bước chọn món (replace để không kẹt history).
+  // Không chạy sau khi đã đặt đơn (placedRef) để tránh setParams ghi đè URL /don/:code?k=... khi BillPage đang lazy-load.
   useEffect(() => {
-    if (cartReady && products.isSuccess && totals.quantity === 0 && step === "info") {
+    if (
+      shouldRedirectEmptyInfoStep({
+        placed: placedRef.current,
+        cartReady,
+        productsReady: products.isSuccess,
+        quantity: totals.quantity,
+        step,
+      })
+    ) {
       const next = new URLSearchParams(params);
       next.delete("step");
       setParams(next, { replace: true });
@@ -280,8 +309,9 @@ export default function OrderPage() {
           totals={totals}
           onBack={goBackToPick}
           onPlaced={(res) => {
+            placedRef.current = true;
             rememberOrder({ ...res, createdAt: Date.now() });
-            setCart({});
+            clearCartStorage(campaign.id);
             clearOrderFormDraft(campaign.id);
             navigate(billPath(res.code, res.accessKey), { replace: true, state: { justPlaced: true } });
           }}

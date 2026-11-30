@@ -43,7 +43,7 @@ export function useBill(code: number, key: string | null) {
   return useQuery({
     queryKey: ["public", "bill", code, key],
     queryFn: () => api<PublicOrder>(`/api/public/orders/${code}?k=${encodeURIComponent(key ?? "")}`),
-    enabled: !!code && !!key,
+    enabled: Number.isInteger(code) && code > 0 && Boolean(key),
     refetchInterval: 30_000,
     retry: false,
   });
@@ -87,6 +87,10 @@ export function classifySavedOrderError(err: unknown): Exclude<SavedOrderCheckSt
   return err instanceof ApiError && err.status === 404 ? "not_found" : "error";
 }
 
+export function shouldPruneBillOrder(code: number, key: string | null, error: unknown): boolean {
+  return Number.isInteger(code) && code > 0 && Boolean(key) && classifySavedOrderError(error) === "not_found";
+}
+
 export function reconcileSavedOrders(
   orders: SavedOrder[],
   statuses: ReadonlyMap<number, SavedOrderCheckStatus>,
@@ -114,6 +118,18 @@ export function removeMyOrders(codes: Iterable<number>): SavedOrder[] {
   const drop = new Set(codes);
   if (drop.size === 0) return getMyOrders();
   const next = getMyOrders().filter((o) => !drop.has(o.code));
+  try {
+    localStorage.setItem(MY_ORDERS, JSON.stringify(next));
+  } catch {
+    // bỏ qua nếu trình duyệt chặn storage
+  }
+  return next;
+}
+
+export function removeMyOrderIfMatching(code: number, accessKey: string): SavedOrder[] {
+  const current = getMyOrders();
+  const next = current.filter((o) => !(o.code === code && o.accessKey === accessKey));
+  if (next.length === current.length) return current;
   try {
     localStorage.setItem(MY_ORDERS, JSON.stringify(next));
   } catch {

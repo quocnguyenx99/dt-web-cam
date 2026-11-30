@@ -1,5 +1,5 @@
 import { CameraIcon, HomeIcon, Loader2Icon, MessageCircleIcon, ReceiptTextIcon, SparklesIcon } from "lucide-react";
-import { type CSSProperties, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { isConcertFulfillment } from "@shared/constants";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { saveBillImage } from "@/lib/bill-image";
-import { useBill, usePublicShop } from "@/lib/public-api";
+import { removeMyOrderIfMatching, shouldPruneBillOrder, useBill, usePublicShop } from "@/lib/public-api";
 import { cn } from "@/lib/utils";
 
 const BILL_SAVE_COPY = "Lưu ảnh bill hoặc chụp màn hình rồi gửi vào inbox shop để xác nhận đơn.";
@@ -26,12 +26,20 @@ const CONFETTI_PIECES: { x: string; y: string; spin: string; color: string; dela
 export default function BillPage() {
   const code = Number(useParams().code);
   const [params] = useSearchParams();
+  const key = params.get("k");
+  const hasValidLookup = Number.isInteger(code) && code > 0 && Boolean(key);
   const justPlaced = (useLocation().state as { justPlaced?: boolean } | null)?.justPlaced === true;
-  const bill = useBill(code, params.get("k"));
+  const bill = useBill(code, key);
   const shop = usePublicShop().data;
   const contactUrl = safeHttpUrl(shop?.contactUrl);
   const receiptRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (key && bill.isError && shouldPruneBillOrder(code, key, bill.error)) {
+      removeMyOrderIfMatching(code, key);
+    }
+  }, [code, key, bill.isError, bill.error]);
 
   async function save() {
     if (!receiptRef.current) return;
@@ -48,7 +56,7 @@ export default function BillPage() {
 
   return (
     <PublicShell title={`Bill #${code}`}>
-      {bill.isPending && params.get("k") ? (
+      {bill.isPending && hasValidLookup ? (
         <Skeleton className="h-[32rem] rounded-3xl" />
       ) : !bill.data ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center">
