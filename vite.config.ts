@@ -30,8 +30,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        navigateFallbackDenylist: [/^\/api\//, /^\/img\//],
-        globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // Không precache index.html hay bundle JS/CSS có hash để tránh phát bản cũ sau deploy
+        navigateFallback: null,
+        globPatterns: ["**/*.{svg,png,woff2}"],
+        cleanupOutdatedCaches: true,
       },
     }),
   ],
