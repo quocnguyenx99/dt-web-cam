@@ -1,4 +1,4 @@
-import { CameraIcon, HomeIcon, Loader2Icon, MessageCircleIcon, ReceiptTextIcon, SparklesIcon } from "lucide-react";
+import { CameraIcon, HomeIcon, Loader2Icon, MessageCircleIcon, ReceiptTextIcon, SparklesIcon, XIcon } from "lucide-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import { removeMyOrderIfMatching, shouldPruneBillOrder, useBill, usePublicShop }
 import { cn } from "@/lib/utils";
 
 const BILL_SAVE_COPY = "Lưu ảnh bill hoặc chụp màn hình rồi gửi vào inbox shop để xác nhận đơn.";
+const BILL_PREVIEW_HINT = "Nhấn giữ ảnh để lưu, hoặc chụp màn hình gửi shop";
 
 const CONFETTI_PIECES: { x: string; y: string; spin: string; color: string; delay: string }[] = [
   { x: "-26px", y: "-26px", spin: "-28deg", color: "#a8305b", delay: "0ms" },
@@ -34,6 +35,7 @@ export default function BillPage() {
   const contactUrl = safeHttpUrl(shop?.contactUrl);
   const receiptRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (key && bill.isError && shouldPruneBillOrder(code, key, bill.error)) {
@@ -41,12 +43,30 @@ export default function BillPage() {
     }
   }, [code, key, bill.isError, bill.error]);
 
+  useEffect(() => {
+    if (!previewUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewUrl(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewUrl]);
+
   async function save() {
     if (!receiptRef.current) return;
     setSaving(true);
     try {
       const result = await saveBillImage(receiptRef.current, `bill-${code}.png`);
-      if (result === "downloaded") toast.success(BILL_SAVE_COPY);
+      if (result.status === "downloaded") {
+        toast.success(BILL_SAVE_COPY, {
+          action: {
+            label: "Mở ảnh",
+            onClick: () => setPreviewUrl(result.imageUrl),
+          },
+        });
+      } else if (result.status === "preview") {
+        setPreviewUrl(result.imageUrl);
+      }
     } catch (err) {
       toast.error(`${errorMessage(err)}. Bạn chụp màn hình bill giúp shop nhé.`);
     } finally {
@@ -112,7 +132,7 @@ export default function BillPage() {
           {bill.data.status === "ready" && !bill.data.cancelled && (
             <div className="rounded-2xl bg-mint px-4 py-3 text-center">
               <p className="font-display text-lg font-extrabold text-success">Hàng của bạn đã đủ!</p>
-              <p className="text-sm font-medium text-foreground">{shop?.contactNote ?? "Nhắn shop để hẹn giờ nhận hàng nhé."}</p>
+              <p className="text-sm font-medium text-foreground">Quay về trang chủ để nhận diện vị trí shop.</p>
               {isConcertFulfillment(bill.data.fulfillment) && (
                 <Link to="/nhan-hang" className="mt-1 inline-block text-sm font-bold text-success underline underline-offset-4">
                   Xem nơi nhận hàng tại concert
@@ -151,6 +171,37 @@ export default function BillPage() {
             </Button>
           </div>
         </>
+      )}
+
+      {previewUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Ảnh bill #${code}`}
+          data-testid="bill-image-fallback"
+          className="fixed inset-0 z-50 flex flex-col bg-black/92 text-white"
+        >
+          <div className="mx-auto flex w-full max-w-md shrink-0 items-center justify-between gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3">
+            <p className="rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold leading-snug text-white">
+              {BILL_PREVIEW_HINT}
+            </p>
+            <button
+              type="button"
+              onClick={() => setPreviewUrl(null)}
+              aria-label="Đóng ảnh bill"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+            >
+              <XIcon className="size-5" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <img
+              src={previewUrl}
+              alt={`Ảnh bill đơn #${code}`}
+              className="mx-auto block h-auto w-full max-w-md rounded-2xl shadow-2xl select-auto"
+            />
+          </div>
+        </div>
       )}
     </PublicShell>
   );

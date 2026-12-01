@@ -771,7 +771,10 @@ function InfoStep({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
-      <div className="flex flex-col gap-3">
+      <div
+        data-slot="sticky-back-bar"
+        className="sticky top-14 z-20 -mx-4 -mt-5 border-b border-border/70 bg-background/95 px-4 py-2.5 backdrop-blur"
+      >
         <Button
           type="button"
           variant="outline"
@@ -781,8 +784,8 @@ function InfoStep({
           <ArrowLeftIcon className="size-4 text-[var(--action-strong)]" />
           <span>Quay lại sửa đơn</span>
         </Button>
-        <h1 className="font-display text-[23px] leading-[1.1] font-extrabold text-foreground">Thông tin nhận hàng</h1>
       </div>
+      <h1 className="font-display text-[23px] leading-[1.1] font-extrabold text-foreground">Thông tin nhận hàng</h1>
 
       <section className="flex flex-col gap-2 rounded-3xl border border-border bg-card p-3.5">
         <figure data-slot="threads-example" className="overflow-hidden rounded-[14px] bg-[#0e0e0e]">
