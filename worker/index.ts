@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
+import { HTTPException } from "hono/http-exception";
 import { createDb } from "./lib/db";
 import { BusinessError } from "./lib/order-logic";
 import { COOKIE_NAME, verifySessionToken } from "./lib/session";
@@ -28,8 +29,16 @@ app.use("*", async (c, next) => {
 
 app.use("*", async (c, next) => {
   c.set("db", createDb(c.env.DB));
-  const actor = c.req.header("x-actor");
-  c.set("actor", actor ? decodeURIComponent(actor).trim().slice(0, 40) || null : null);
+  const rawActor = c.req.header("x-actor");
+  let actor: string | null = null;
+  if (rawActor) {
+    try {
+      actor = decodeURIComponent(rawActor).trim().slice(0, 40) || null;
+    } catch {
+      actor = null;
+    }
+  }
+  c.set("actor", actor);
   await next();
 });
 
@@ -59,6 +68,10 @@ app.notFound((c) => c.json({ error: "Không tìm thấy" }, 404));
 
 app.onError((err, c) => {
   if (err instanceof BusinessError) return c.json({ error: err.message }, err.status);
+  if (err instanceof HTTPException) {
+    if (err.status === 400) return c.json({ error: "Dữ liệu không hợp lệ" }, 400);
+    return err.getResponse();
+  }
   console.error(err);
   return c.json({ error: "Có lỗi xảy ra, vui lòng thử lại" }, 500);
 });

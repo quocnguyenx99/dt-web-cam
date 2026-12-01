@@ -73,7 +73,11 @@ export default function LoginPage() {
             <Input id="actor" placeholder="vd: Quốc, Lan…" value={actor} onChange={(e) => setActorName(e.target.value)} maxLength={40} />
             <p className="text-xs font-medium text-muted-foreground">Dùng để ghi lại ai đã thao tác trên đơn.</p>
           </div>
-          {error && <p className="text-sm font-semibold text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm font-semibold text-destructive">
+              {error}
+            </p>
+          )}
           <Button type="submit" size="lg" disabled={pending}>
             {pending && <Loader2Icon className="animate-spin" />} Đăng nhập
           </Button>

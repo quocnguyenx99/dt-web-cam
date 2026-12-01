@@ -28,9 +28,9 @@ describe("worker security headers & session TTL", () => {
     expect(await verifySessionToken(mockEnv, token, now + sevenDaysMs + 1)).toBe(false);
   });
 
-  it("gắn đủ 4 security headers cho cả phản hồi 401, 404 và /img/%E0%A4%A", async () => {
+  it("gắn đủ 4 security headers cho cả phản hồi 401, 404, /img/%E0%A4%A và x-actor sai mã hoá không gây 500", async () => {
     for (const path of ["/api/orders", "/api/unknown", "/img/%E0%A4%A"]) {
-      const res = await app.request(path, {}, mockEnv);
+      const res = await app.request(path, { headers: { "x-actor": "%E0%A4%A" } }, mockEnv);
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
       expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
       expect(res.headers.get("x-frame-options")).toBe("DENY");

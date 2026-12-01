@@ -39,6 +39,7 @@ import {
   validatePublicFulfillment,
   validatePublicOrderProducts,
 } from "../lib/order-logic";
+import { consumeLookupRateLimit, getClientIp } from "../lib/rate-limit";
 import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
@@ -98,7 +99,7 @@ async function publicOrders(db: DB, summaries: OrderSummary[]): Promise<PublicOr
 }
 
 async function limited(c: Context<AppEnv>, limiter: RateLimit, message: string) {
-  const ip = c.req.header("cf-connecting-ip") ?? "local";
+  const ip = getClientIp(c);
   const { success } = await limiter.limit({ key: ip });
   return success ? null : c.json({ error: message }, 429);
 }
@@ -320,6 +321,10 @@ export const publicRoutes = new Hono<AppEnv>()
   })
   /** Tra danh sách đơn tối thiểu bằng social name (không trả PII hay accessKey). */
   .post("/lookup", validate("json", lookupSchema), async (c) => {
+    const d1Limit = await consumeLookupRateLimit(c.var.db, getClientIp(c));
+    if (!d1Limit.allowed) {
+      return c.json({ error: "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại" }, 429);
+    }
     const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại");
     if (blocked) return blocked;
     const nameNormalized = normalizeName(c.req.valid("json").name);
