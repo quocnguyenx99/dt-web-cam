@@ -48,7 +48,6 @@ export default function HomePage() {
               <ShoppingBagIcon className="size-5 shrink-0" />
               <span className="flex flex-col text-left">
                 <span className="font-display text-lg leading-tight font-bold">Đặt hàng</span>
-                {open.length > 1 && <span className="text-xs font-semibold opacity-95">{c.name}</span>}
               </span>
             </Link>
           ))

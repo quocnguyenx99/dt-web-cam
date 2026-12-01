@@ -27,7 +27,6 @@ export const Receipt = forwardRef<HTMLDivElement, { order: PublicOrder; shop?: P
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-display text-xl leading-tight font-extrabold text-foreground">{shop?.shopName ?? ""}</p>
-          <p className="font-medium text-[var(--reading-muted)]">{order.campaignName}</p>
           <p className="mt-2 font-medium text-[var(--reading-muted)]">Đặt lúc {formatTime(order.createdAt)}</p>
           <p className="font-bold text-foreground">{order.socialName}</p>
         </div>

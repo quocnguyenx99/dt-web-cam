@@ -48,7 +48,6 @@ export default function PickupPage() {
     <PublicShell title="Nơi nhận hàng tại concert">
       <div>
         <h1 className="font-display text-2xl leading-tight font-extrabold text-foreground">Nơi nhận hàng tại concert</h1>
-        {c && <p className="font-semibold text-[var(--reading-muted)]">{c.name}</p>}
       </div>
 
       {campaigns.isPending ? (
