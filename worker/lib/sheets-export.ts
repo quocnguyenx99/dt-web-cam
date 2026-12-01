@@ -1,4 +1,12 @@
 import { type Fulfillment, type OrderStatus, type PaymentMethod, type PaymentStatus, type ProductKind, STATUS_SHORT } from "../../shared/constants";
+import type {
+  SheetsExportOrder,
+  SheetsExportPayload,
+  SheetsExportProduct,
+  SheetsExportRestockBatch,
+} from "../../shared/types";
+
+export type { SheetsExportOrder, SheetsExportPayload, SheetsExportProduct, SheetsExportRestockBatch };
 
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
 
@@ -63,48 +71,6 @@ export interface ExportRestockItemInput {
 export interface ExportLegacyMoveInput {
   productId: number;
   quantity: number;
-}
-
-export interface SheetsExportProduct {
-  id: number;
-  name: string;
-  variant: string | null;
-  shortLabel: string;
-  kind: ProductKind;
-  collection: string | null;
-  need: number;
-  bought: number;
-}
-
-export interface SheetsExportOrder {
-  code: number;
-  socialName: string;
-  quantities: Record<string, number>;
-  extraItems: { name: string; quantity: number }[];
-  total: number;
-  fulfillment: Fulfillment;
-  fulfillmentLabel: string;
-  paymentStatus: PaymentStatus;
-  paymentMethod: PaymentMethod | null;
-  paymentLabel: string;
-  status: OrderStatus;
-  statusLabel: string;
-}
-
-export interface SheetsExportRestockBatch {
-  batchNumber: number;
-  label: string;
-  createdAt: number;
-  note: string | null;
-  quantities: Record<string, number>;
-}
-
-export interface SheetsExportPayload {
-  campaignName: string;
-  generatedAt: number;
-  products: SheetsExportProduct[];
-  orders: SheetsExportOrder[];
-  restocks: SheetsExportRestockBatch[];
 }
 
 export function formatShortVariant(variant: string | null): string {

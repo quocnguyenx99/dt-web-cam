@@ -1,5 +1,15 @@
 import { format } from "date-fns";
-import { ChevronDownIcon, ChevronUpIcon, Loader2Icon, PackagePlusIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  DownloadIcon,
+  Loader2Icon,
+  PackagePlusIcon,
+  PencilIcon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { ProductKind } from "@shared/constants";
@@ -16,7 +26,7 @@ import { type PickableProduct, VariantProductPicker } from "@/components/variant
 import { errorMessage } from "@/lib/api";
 import { useCurrentCampaign } from "@/lib/campaign";
 import { formatDate, formatVariantChip } from "@/lib/format";
-import { useCreateRestockBatch, useDeleteRestockBatch, useStock, useUpdateRestockBatch } from "@/lib/queries";
+import { useCreateRestockBatch, useDeleteRestockBatch, useExportExcel, useStock, useUpdateRestockBatch } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const KIND_RANK: Record<ProductKind, number> = { pack: 0, box: 1, merch: 2 };
@@ -47,6 +57,7 @@ export default function StockPage() {
   const { campaign } = useCurrentCampaign();
   const stock = useStock(campaign?.id);
   const deleteBatch = useDeleteRestockBatch();
+  const exportExcel = useExportExcel();
 
   const [search, setSearch] = useState("");
   const [onlyMissing, setOnlyMissing] = useState(false);
@@ -126,6 +137,16 @@ export default function StockPage() {
     });
   }
 
+  async function handleExportExcel() {
+    if (!campaign?.id) return;
+    try {
+      const res = await exportExcel.mutateAsync(campaign.id);
+      toast.success(`Đã tải ${res.filename} (${res.ordersCount} đơn)`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
+
   async function handleDeleteBatch(batch: RestockBatch) {
     if (!confirm(`Xoá Lần ${batch.batchNumber} (${batch.totalQuantity} món)? Số lượng đã mua sẽ được cập nhật lại.`)) return;
     try {
@@ -144,9 +165,21 @@ export default function StockPage() {
           <h1 className="text-xl font-extrabold text-[#111111]">Kho</h1>
           <p className="text-sm font-medium text-muted-foreground">{campaign?.name}</p>
         </div>
-        <Button onClick={() => setDialogState({ open: true, batch: null })} disabled={!campaign}>
-          <PlusIcon /> Nhập lần mới
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleExportExcel}
+            disabled={!campaign?.id || exportExcel.isPending}
+            className="border-primary/40 text-primary hover:bg-pink"
+          >
+            {exportExcel.isPending ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
+            {exportExcel.isPending ? "Đang xuất..." : "Xuất Excel"}
+          </Button>
+          <Button onClick={() => setDialogState({ open: true, batch: null })} disabled={!campaign}>
+            <PlusIcon /> Nhập lần mới
+          </Button>
+        </div>
       </div>
 
       {/* 3 big summary tiles */}

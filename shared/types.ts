@@ -305,6 +305,48 @@ export interface Stats {
   unpaidCount: number;
 }
 
+export interface SheetsExportProduct {
+  id: number;
+  name: string;
+  variant: string | null;
+  shortLabel: string;
+  kind: ProductKind;
+  collection: string | null;
+  need: number;
+  bought: number;
+}
+
+export interface SheetsExportOrder {
+  code: number;
+  socialName: string;
+  quantities: Record<string, number>;
+  extraItems: { name: string; quantity: number }[];
+  total: number;
+  fulfillment: Fulfillment;
+  fulfillmentLabel: string;
+  paymentStatus: PaymentStatus;
+  paymentMethod: PaymentMethod | null;
+  paymentLabel: string;
+  status: OrderStatus;
+  statusLabel: string;
+}
+
+export interface SheetsExportRestockBatch {
+  batchNumber: number;
+  label: string;
+  createdAt: number;
+  note: string | null;
+  quantities: Record<string, number>;
+}
+
+export interface SheetsExportPayload {
+  campaignName: string;
+  generatedAt: number;
+  products: SheetsExportProduct[];
+  orders: SheetsExportOrder[];
+  restocks: SheetsExportRestockBatch[];
+}
+
 export interface SheetsExportResult {
   ok: true;
   spreadsheetUrl: string;

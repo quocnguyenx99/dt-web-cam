@@ -26,6 +26,89 @@ function chainableResult<T>(value: T) {
   return thenable;
 }
 
+describe("GET /api/admin/export/data", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("trả 400 khi thiếu hoặc sai định dạng campaignId", async () => {
+    const app = createTestApp({});
+    const missing = await app.request("/api/admin/export/data", { method: "GET" }, {});
+    expect(missing.status).toBe(400);
+
+    const invalid = await app.request("/api/admin/export/data?campaignId=abc", { method: "GET" }, {});
+    expect(invalid.status).toBe(400);
+  });
+
+  it("trả 404 khi không tìm thấy đợt bán", async () => {
+    const selectMock = vi.fn().mockReturnValueOnce(chainableResult(undefined));
+    const app = createTestApp({ select: selectMock });
+
+    const res = await app.request("/api/admin/export/data?campaignId=999", { method: "GET" }, {});
+    expect(res.status).toBe(404);
+  });
+
+  it("trả JSON payload đầy đủ ngay cả khi không cấu hình APPS_SCRIPT_URL hoặc SHEETS_EXPORT_TOKEN", async () => {
+    const selectMock = vi
+      .fn()
+      // 1. findCampaign
+      .mockReturnValueOnce(chainableResult({ id: 3, name: "ATVNCG2026" }))
+      // 2. products
+      .mockReturnValueOnce(
+        chainableResult([
+          { id: 10, name: "Áo", variant: "Size L", kind: "merch", collection: null },
+          { id: 11, name: "Cờ cầm tay", variant: null, kind: "merch", collection: null },
+        ]),
+      )
+      // 3. orders
+      .mockReturnValueOnce(
+        chainableResult([
+          {
+            id: 1,
+            code: 7,
+            socialName: "@fan_excel",
+            total: 250_000,
+            fulfillment: "concert_day3",
+            paymentStatus: "paid",
+            paymentMethod: "transfer",
+            status: "ready",
+            cancelledAt: null,
+          },
+        ]),
+      )
+      // 4. orderItems
+      .mockReturnValueOnce(chainableResult([{ orderId: 1, productId: 10, name: "Áo – Size L", quantity: 2 }]))
+      // 5. restockBatches
+      .mockReturnValueOnce(chainableResult([{ id: 5, batchNumber: 1, note: "Đợt 1", createdAt: 1_764_450_000_000 }]))
+      // 6. legacyMoves
+      .mockReturnValueOnce(chainableResult([]))
+      // 7. restockItems
+      .mockReturnValueOnce(chainableResult([{ batchId: 5, productId: 10, quantity: 1 }]));
+
+    const app = createTestApp({ select: selectMock });
+
+    const res = await app.request("/api/admin/export/data?campaignId=3", { method: "GET" }, {});
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      campaignName: string;
+      products: { id: number; need: number; bought: number }[];
+      orders: { code: number; socialName: string }[];
+      restocks: { batchNumber: number; quantities: Record<string, number> }[];
+    };
+
+    expect(body.campaignName).toBe("ATVNCG2026");
+    expect(body.orders).toHaveLength(1);
+    expect(body.orders[0]).toMatchObject({ code: 7, socialName: "'@fan_excel" });
+    expect(body.products).toEqual([
+      expect.objectContaining({ id: 10, need: 2, bought: 1 }),
+      expect.objectContaining({ id: 11, need: 0, bought: 0 }),
+    ]);
+    expect(body.restocks).toEqual([
+      expect.objectContaining({ batchNumber: 1, quantities: { "10": 1 } }),
+    ]);
+  });
+});
+
 describe("POST /api/admin/export/sheets", () => {
   afterEach(() => {
     vi.restoreAllMocks();

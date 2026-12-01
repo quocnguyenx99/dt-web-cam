@@ -21,6 +21,7 @@ import type {
   OrderSummary,
   Product,
   RestockBatch,
+  SheetsExportPayload,
   SheetsExportResult,
   Stats,
   StockReport,
@@ -315,6 +316,16 @@ export function useExportSheets() {
   return useMutation({
     mutationFn: (campaignId: number) =>
       api<SheetsExportResult>("/api/admin/export/sheets", { method: "POST", json: { campaignId } }),
+  });
+}
+
+export function useExportExcel() {
+  return useMutation({
+    mutationFn: async (campaignId: number) => {
+      const payload = await api<SheetsExportPayload>(`/api/admin/export/data?campaignId=${campaignId}`);
+      const { downloadCampaignExcel } = await import("./excel-export");
+      return downloadCampaignExcel(payload);
+    },
   });
 }
 
