@@ -14,13 +14,6 @@ export function mapsLink(c: Pick<PublicCampaign, "pickupLat" | "pickupLng" | "pi
   return safeHttpUrl(c.pickupMapsUrl);
 }
 
-/** Bản đồ xem trước bằng OpenStreetMap (không cần khoá API). */
-function osmEmbed(lat: number, lng: number): string {
-  const d = 0.0025;
-  const bbox = [lng - d, lat - d, lng + d, lat + d].join(",");
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat},${lng}`;
-}
-
 export default function PickupPage() {
   const [params] = useSearchParams();
   const campaigns = usePublicCampaigns({ refetchOnFocus: true });
@@ -95,15 +88,6 @@ export default function PickupPage() {
                 );
               })}
             </section>
-          )}
-
-          {c.pickupLat !== null && c.pickupLng !== null && (
-            <iframe
-              title="Bản đồ điểm nhận hàng"
-              src={osmEmbed(c.pickupLat, c.pickupLng)}
-              className="aspect-[4/3] w-full rounded-3xl border-2 bg-muted"
-              loading="lazy"
-            />
           )}
 
           {link && (
