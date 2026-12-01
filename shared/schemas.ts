@@ -167,6 +167,7 @@ export const createOrderSchema = feeSchema
     items: z.array(orderLineSchema).min(1, "Chọn ít nhất 1 món"),
     noteInternal: optionalText(500),
     shippingFee: money.nullable().default(null),
+    overrideLimit: z.boolean().optional(),
     ...deliveryFields,
   })
   .superRefine(requireShipInfo);
@@ -178,6 +179,7 @@ export const updateOrderSchema = feeSchema
     items: z.array(orderLineSchema).min(1, "Đơn phải có ít nhất 1 món"),
     noteInternal: optionalText(500),
     shippingFee: money.nullable().default(null),
+    overrideLimit: z.boolean().optional(),
     ...deliveryFields,
   })
   .superRefine(requireShipInfo);
@@ -213,8 +215,12 @@ export const orderStateSchema = z
     paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
     paymentMethod: z.enum(PAYMENT_METHODS).nullable().optional(),
     cancelled: z.boolean().optional(),
+    overrideLimit: z.boolean().optional(),
   })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), "Không có thay đổi");
+  .refine(
+    (v) => v.status !== undefined || v.paymentStatus !== undefined || v.paymentMethod !== undefined || v.cancelled !== undefined,
+    "Không có thay đổi",
+  );
 export type OrderStateInput = z.infer<typeof orderStateSchema>;
 
 export const splitOrderSchema = z.object({

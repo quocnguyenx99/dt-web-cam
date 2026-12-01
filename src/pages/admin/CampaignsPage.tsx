@@ -20,6 +20,7 @@ import type { CampaignWithCounts } from "@shared/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,6 +57,7 @@ interface DraftPhoto {
 export default function CampaignsPage() {
   const { campaign: current, campaigns, isPending } = useCurrentCampaign();
   const [editing, setEditing] = useState<CampaignWithCounts | "new" | null>(null);
+  const [deletingCampaign, setDeletingCampaign] = useState<CampaignWithCounts | null>(null);
   const save = useSaveCampaign();
   const remove = useDeleteCampaign();
 
@@ -68,12 +70,14 @@ export default function CampaignsPage() {
     }
   }
 
-  async function onDelete(c: CampaignWithCounts) {
-    if (!confirm(`Xoá đợt "${c.name}" và ${c.productCount} món trong đợt?`)) return;
+  async function confirmDelete() {
+    if (!deletingCampaign) return;
     try {
-      await remove.mutateAsync(c.id);
-      toast.success(`Đã xoá đợt ${c.name}`);
+      await remove.mutateAsync(deletingCampaign.id);
+      toast.success(`Đã xoá đợt ${deletingCampaign.name}`);
+      setDeletingCampaign(null);
     } catch (err) {
+      setDeletingCampaign(null);
       toast.error(errorMessage(err));
     }
   }
@@ -164,7 +168,13 @@ export default function CampaignsPage() {
                     <PencilIcon /> Sửa
                   </Button>
                   {c.orderCount === 0 && (
-                    <Button size="sm" variant="ghost" className="ml-auto text-destructive" onClick={() => onDelete(c)} aria-label={`Xoá đợt ${c.name}`}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="ml-auto text-destructive"
+                      onClick={() => setDeletingCampaign(c)}
+                      aria-label={`Xoá đợt ${c.name}`}
+                    >
                       <Trash2Icon />
                     </Button>
                   )}
@@ -176,6 +186,16 @@ export default function CampaignsPage() {
       )}
 
       {editing && <CampaignDialog campaign={editing === "new" ? null : editing} campaigns={campaigns} onClose={() => setEditing(null)} />}
+
+      <ConfirmDialog
+        open={deletingCampaign !== null}
+        onOpenChange={(open) => !open && setDeletingCampaign(null)}
+        title={`Xoá đợt "${deletingCampaign?.name ?? ""}"?`}
+        description={`Đợt bán này cùng ${deletingCampaign?.productCount ?? 0} sản phẩm và dữ liệu kho liên quan sẽ bị xoá vĩnh viễn, không thể khôi phục.`}
+        confirmLabel="Xoá đợt"
+        pending={remove.isPending}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

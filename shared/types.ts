@@ -370,3 +370,23 @@ export interface UpdateOrderResult {
   revertedToUnpaid: boolean;
   extraToCollect: number;
 }
+
+export interface PurchaseRuleViolation {
+  message: string;
+  hasBox: boolean;
+  limits: { maxQuantity: number; maxValue: number };
+  existingQuantity: number;
+  existingValue: number;
+  incomingQuantity: number;
+  incomingValue: number;
+  totalQuantity: number;
+  totalValue: number;
+  exceededQuantity: boolean;
+  exceededValue: boolean;
+}
+
+export interface PurchaseLimitErrorBody {
+  error: string;
+  code: "PURCHASE_LIMIT_EXCEEDED";
+  ruleViolation: PurchaseRuleViolation;
+}

@@ -1,4 +1,5 @@
 import { ArrowLeftIcon, BanIcon, CopyIcon, LinkIcon, PencilIcon, UserIcon } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import {
@@ -19,6 +20,7 @@ import { FulfillmentBadge, PaymentBadge, ProductImage, StatusBadge, StatusSteppe
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatTime, formatVnd } from "@/lib/format";
 import { billLink, buildOrderMessage } from "@/lib/order-message";
@@ -31,6 +33,7 @@ export default function OrderDetailPage() {
   const { data: order, isPending } = useOrder(id);
   const settings = useSettings();
   const { change, isPending: changing } = useChangeOrderState();
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
   if (isPending) return <Skeleton className="h-80" />;
   if (!order) return <p className="py-10 text-center font-medium text-muted-foreground">Không tìm thấy đơn hàng</p>;
@@ -45,6 +48,12 @@ export default function OrderDetailPage() {
     } catch {
       toast.error("Trình duyệt không cho copy, hãy thử lại");
     }
+  }
+
+  async function confirmCancel() {
+    if (!order) return;
+    await change(order, { cancelled: true }, `Đã huỷ ${tag}`);
+    setConfirmCancelOpen(false);
   }
 
   return (
@@ -173,9 +182,7 @@ export default function OrderDetailPage() {
             variant="outline"
             className="col-span-2 text-destructive"
             disabled={changing}
-            onClick={() => {
-              if (confirm(`Huỷ đơn #${order.code}? Có thể khôi phục lại sau.`)) change(order, { cancelled: true }, `Đã huỷ ${tag}`);
-            }}
+            onClick={() => setConfirmCancelOpen(true)}
           >
             <BanIcon /> Huỷ đơn
           </Button>
@@ -197,6 +204,16 @@ export default function OrderDetailPage() {
           ))}
         </ol>
       </section>
+
+      <ConfirmDialog
+        open={confirmCancelOpen}
+        onOpenChange={setConfirmCancelOpen}
+        title={`Huỷ đơn #${order.code}?`}
+        description={`Đơn của ${order.socialName} sẽ chuyển sang mục Đã huỷ và không còn tính vào kho hay doanh thu (có thể khôi phục lại sau).`}
+        confirmLabel="Huỷ đơn"
+        pending={changing}
+        onConfirm={confirmCancel}
+      />
     </div>
   );
 }

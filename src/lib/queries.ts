@@ -20,6 +20,7 @@ import type {
   OrderDetail,
   OrderSummary,
   Product,
+  PurchaseRuleViolation,
   RestockBatch,
   SheetsExportPayload,
   SheetsExportResult,
@@ -28,6 +29,7 @@ import type {
   StockReport,
   UpdateOrderResult,
 } from "@shared/types";
+import { extractPurchaseLimitViolation } from "@/components/purchase-limit-dialog";
 import { api, errorMessage } from "./api";
 
 const REFRESH_MS = 15_000;
@@ -274,7 +276,12 @@ export function useChangeOrderState() {
     onSuccess: invalidate,
   });
 
-  const change = async (order: StateSnapshot, input: OrderStateInput, successLabel: string) => {
+  const change = async (
+    order: StateSnapshot,
+    input: OrderStateInput,
+    successLabel: string,
+    options?: { onLimitViolation?: (violation: PurchaseRuleViolation) => void },
+  ): Promise<boolean> => {
     const reverse = reverseOf(order, input);
     try {
       await mutation.mutateAsync({ id: order.id, input });
@@ -291,8 +298,15 @@ export function useChangeOrderState() {
             }
           : undefined,
       });
+      return true;
     } catch (e) {
+      const violation = options?.onLimitViolation ? extractPurchaseLimitViolation(e) : null;
+      if (violation && options?.onLimitViolation) {
+        options.onLimitViolation(violation);
+        return false;
+      }
       toast.error(errorMessage(e));
+      return false;
     }
   };
 

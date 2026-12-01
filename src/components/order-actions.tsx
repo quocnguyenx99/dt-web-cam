@@ -1,8 +1,10 @@
 import { BanknoteIcon, CheckIcon, ChevronRightIcon, LandmarkIcon, RotateCcwIcon, Undo2Icon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { METHOD_LABEL, type OrderStatus, type PaymentMethod, STATUS_SHORT } from "@shared/constants";
-import type { OrderSummary } from "@shared/types";
+import type { OrderSummary, PurchaseRuleViolation } from "@shared/types";
+import { PurchaseLimitDialog } from "@/components/purchase-limit-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatVnd } from "@/lib/format";
 import { useChangeOrderState } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -13,33 +15,71 @@ const PREV: Partial<Record<OrderStatus, OrderStatus>> = { preparing: "pending", 
 export function OrderQuickActions({ order, showBack = false, className }: { order: OrderSummary; showBack?: boolean; className?: string }) {
   const { change, isPending } = useChangeOrderState();
   const [method, setMethod] = useState<PaymentMethod | null>(null);
+  const [confirmRejectOpen, setConfirmRejectOpen] = useState(false);
+  const [restoreViolation, setRestoreViolation] = useState<PurchaseRuleViolation | null>(null);
   const tag = `#${order.code} ${order.socialName}`;
 
   useEffect(() => {
     setMethod(null);
-  }, [order.id, order.status, order.paymentStatus]);
+    setConfirmRejectOpen(false);
+    setRestoreViolation(null);
+  }, [order.id, order.status, order.paymentStatus, order.cancelledAt]);
+
+  async function handleRestore(overrideLimit = false) {
+    const ok = await change(
+      order,
+      overrideLimit ? { cancelled: false, overrideLimit: true } : { cancelled: false },
+      `Đã khôi phục ${tag}`,
+      overrideLimit ? undefined : { onLimitViolation: setRestoreViolation },
+    );
+    if (ok || overrideLimit) setRestoreViolation(null);
+  }
+
+  async function confirmReject() {
+    await change(order, { cancelled: true }, `Đã từ chối ${tag}`);
+    setConfirmRejectOpen(false);
+  }
 
   if (order.cancelledAt !== null) {
     return (
-      <div className={cn("flex flex-wrap gap-2", className)}>
-        <Button size="sm" variant="outline" disabled={isPending} onClick={() => change(order, { cancelled: false }, `Đã khôi phục ${tag}`)}>
-          <RotateCcwIcon /> Khôi phục đơn
-        </Button>
-      </div>
+      <>
+        <div className={cn("flex flex-wrap gap-2", className)}>
+          <Button size="sm" variant="outline" disabled={isPending} onClick={() => void handleRestore(false)}>
+            <RotateCcwIcon /> Khôi phục đơn
+          </Button>
+        </div>
+        <PurchaseLimitDialog
+          violation={restoreViolation}
+          onClose={() => setRestoreViolation(null)}
+          onConfirmOverride={() => handleRestore(true)}
+          pending={isPending}
+        />
+      </>
     );
   }
 
   // Đơn khách tự đặt: shop xác nhận khi đã nhận ảnh bill qua inbox
   if (order.status === "pending") {
     return (
-      <div className={cn("flex flex-wrap gap-2", className)}>
-        <Button size="sm" disabled={isPending} onClick={() => change(order, { status: "preparing" }, `Đã xác nhận ${tag}`)}>
-          <CheckIcon /> Xác nhận đơn
-        </Button>
-        <Button size="sm" variant="outline" className="text-destructive" disabled={isPending} onClick={() => change(order, { cancelled: true }, `Đã từ chối ${tag}`)}>
-          <XIcon /> Từ chối
-        </Button>
-      </div>
+      <>
+        <div className={cn("flex flex-wrap gap-2", className)}>
+          <Button size="sm" disabled={isPending} onClick={() => change(order, { status: "preparing" }, `Đã xác nhận ${tag}`)}>
+            <CheckIcon /> Xác nhận đơn
+          </Button>
+          <Button size="sm" variant="outline" className="text-destructive" disabled={isPending} onClick={() => setConfirmRejectOpen(true)}>
+            <XIcon /> Từ chối
+          </Button>
+        </div>
+        <ConfirmDialog
+          open={confirmRejectOpen}
+          onOpenChange={setConfirmRejectOpen}
+          title={`Từ chối & huỷ đơn #${order.code}?`}
+          description={`Đơn của ${order.socialName} sẽ chuyển sang mục Đã huỷ và không còn tính vào kho hay doanh thu (có thể khôi phục lại sau).`}
+          confirmLabel="Từ chối đơn"
+          pending={isPending}
+          onConfirm={confirmReject}
+        />
+      </>
     );
   }
 

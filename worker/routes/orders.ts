@@ -1,11 +1,12 @@
 import { and, asc, count, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { CONCERT_FULFILLMENTS, FULFILLMENT_LABEL, ORDER_STATUSES, type OrderStatus } from "../../shared/constants";
 import { normalizeName } from "../../shared/normalize";
 import { calcTotals } from "../../shared/pricing";
+import { evaluatePurchaseRules, type PurchaseRuleResult } from "../../shared/purchase-rules";
 import { createOrderSchema, orderStateSchema, splitOrderSchema, updateOrderSchema } from "../../shared/schemas";
-import type { UpdateOrderResult } from "../../shared/types";
+import type { PurchaseLimitErrorBody, UpdateOrderResult } from "../../shared/types";
 import { customers, orderEvents, orderItems, orders, products } from "../db/schema";
 import {
   containsText,
@@ -32,6 +33,30 @@ import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
 type Tab = OrderStatus | "cancelled" | "all";
+
+function purchaseLimitResponse(c: Context<AppEnv>, ruleCheck: PurchaseRuleResult) {
+  const message = ruleCheck.message ?? "Đơn hàng vượt giới hạn mua của đợt này";
+  return c.json<PurchaseLimitErrorBody>(
+    {
+      error: message,
+      code: "PURCHASE_LIMIT_EXCEEDED",
+      ruleViolation: {
+        message,
+        hasBox: ruleCheck.hasBox,
+        limits: ruleCheck.limits,
+        existingQuantity: ruleCheck.existingQuantity,
+        existingValue: ruleCheck.existingValue,
+        incomingQuantity: ruleCheck.incomingQuantity,
+        incomingValue: ruleCheck.incomingValue,
+        totalQuantity: ruleCheck.totalQuantity,
+        totalValue: ruleCheck.totalValue,
+        exceededQuantity: ruleCheck.exceededQuantity,
+        exceededValue: ruleCheck.exceededValue,
+      },
+    },
+    409,
+  );
+}
 
 /** Món phải thuộc đúng đợt của đơn. */
 async function loadProducts(db: DB, ids: number[], campaignId: number): Promise<Map<number, ProductRef>> {
@@ -126,7 +151,7 @@ export const orderRoutes = new Hono<AppEnv>()
     for (const r of byStatus) result[r.status] = r.n;
     return c.json(result);
   })
-  /** Hạn mức đã dùng của khách trong 1 đợt (để cảnh báo không chặn trên form admin). */
+  /** Hạn mức đã dùng của khách trong 1 đợt (để cảnh báo trên form admin). */
   .get("/usage", async (c) => {
     const campaignId = parseId(c.req.query("campaignId") ?? "");
     const customerId = parseId(c.req.query("customerId") ?? "");
@@ -144,7 +169,7 @@ export const orderRoutes = new Hono<AppEnv>()
     const input = c.req.valid("json");
     const db = c.var.db;
     const [customer, campaign] = await Promise.all([
-      db.select({ id: customers.id }).from(customers).where(eq(customers.id, input.customerId)).get(),
+      db.select({ id: customers.id, socialName: customers.socialName }).from(customers).where(eq(customers.id, input.customerId)).get(),
       findCampaign(db, input.campaignId),
     ]);
     if (!customer) throw new BusinessError("Không tìm thấy khách hàng", 404);
@@ -162,6 +187,14 @@ export const orderRoutes = new Hono<AppEnv>()
       productMap,
       now,
     );
+
+    const incomingLines = items.map((i) => ({ quantity: i.quantity, unitPrice: i.unitPrice, kind: i.productKind }));
+    const existingUsage = await getAccountCampaignUsage(db, campaign.id, input.customerId);
+    const ruleCheck = evaluatePurchaseRules(existingUsage, incomingLines, customer.socialName);
+    if (!ruleCheck.ok && !input.overrideLimit) {
+      return purchaseLimitResponse(c, ruleCheck);
+    }
+
     const totals = calcTotals(items, input.feeMode, input.feeRate, input.shippingFee);
     // Đơn admin tạo từ inbox coi như đã xác nhận
     const order = await insertOrderWithNumber(db, {
@@ -196,6 +229,11 @@ export const orderRoutes = new Hono<AppEnv>()
     const existing = await loadItemRows(db, order.id);
     const now = Date.now();
 
+    const currentCustomer = await db
+      .select({ id: customers.id, socialName: customers.socialName })
+      .from(customers)
+      .where(eq(customers.id, order.customerId))
+      .get();
     let newCustomer: { id: number; socialName: string } | undefined;
     if (input.customerId !== order.customerId) {
       newCustomer = await db
@@ -213,12 +251,20 @@ export const orderRoutes = new Hono<AppEnv>()
     );
     const { items, removedIds, addedQuantity } = resolveItems(existing, input.items, productMap, now);
     const outcome = evaluateItemUpdate(order, items, addedQuantity, input.feeMode, input.feeRate, input.shippingFee);
+
+    const targetSocialName = newCustomer?.socialName ?? currentCustomer?.socialName;
+    const incomingLines = items.map((i) => ({ quantity: i.quantity, unitPrice: i.unitPrice, kind: i.productKind }));
+    const existingUsage = await getAccountCampaignUsage(db, order.campaignId, input.customerId, { excludeOrderId: order.id });
+    const ruleCheck = evaluatePurchaseRules(existingUsage, incomingLines, targetSocialName);
+    if (!ruleCheck.ok && !input.overrideLimit) {
+      return purchaseLimitResponse(c, ruleCheck);
+    }
+
     const delivery = deliveryValues(input);
 
     const events: EventDraft[] = [];
     if (newCustomer) {
-      const before = await db.select({ socialName: customers.socialName }).from(customers).where(eq(customers.id, order.customerId)).get();
-      events.push({ action: "customer", fromValue: before?.socialName ?? null, toValue: newCustomer.socialName });
+      events.push({ action: "customer", fromValue: currentCustomer?.socialName ?? null, toValue: newCustomer.socialName });
     }
     const itemChanges = describeItemChanges(existing, items);
     if (itemChanges) events.push({ action: "items", fromValue: null, toValue: itemChanges });
@@ -290,8 +336,23 @@ export const orderRoutes = new Hono<AppEnv>()
   .patch("/:id/state", validate("json", orderStateSchema), async (c) => {
     const db = c.var.db;
     const order = await loadOrderRow(db, parseId(c.req.param("id")));
+    const input = c.req.valid("json");
     const now = Date.now();
-    const { patch, events } = applyStateChange(order, c.req.valid("json"), now);
+    const { patch, events } = applyStateChange(order, input, now);
+
+    if (order.cancelledAt !== null && input.cancelled === false) {
+      const [items, customer, existingUsage] = await Promise.all([
+        loadItemRows(db, order.id),
+        db.select({ socialName: customers.socialName }).from(customers).where(eq(customers.id, order.customerId)).get(),
+        getAccountCampaignUsage(db, order.campaignId, order.customerId, { excludeOrderId: order.id }),
+      ]);
+      const incomingLines = items.map((i) => ({ quantity: i.quantity, unitPrice: i.unitPrice, kind: i.productKind }));
+      const ruleCheck = evaluatePurchaseRules(existingUsage, incomingLines, customer?.socialName);
+      if (!ruleCheck.ok && !input.overrideLimit) {
+        return purchaseLimitResponse(c, ruleCheck);
+      }
+    }
+
     if (events.length) {
       await db.batch([
         db

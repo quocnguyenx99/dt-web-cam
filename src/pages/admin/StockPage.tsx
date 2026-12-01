@@ -18,6 +18,7 @@ import type { RestockBatch, StockRow } from "@shared/types";
 import { ProductImage } from "@/components/order-bits";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,6 +63,7 @@ export default function StockPage() {
   const [search, setSearch] = useState("");
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [dialogState, setDialogState] = useState<{ open: boolean; batch: RestockBatch | null }>({ open: false, batch: null });
+  const [deletingBatch, setDeletingBatch] = useState<RestockBatch | null>(null);
   const [expandedBatchIds, setExpandedBatchIds] = useState<Set<number>>(() => new Set());
 
   const rows = stock.data?.rows ?? [];
@@ -147,12 +149,14 @@ export default function StockPage() {
     }
   }
 
-  async function handleDeleteBatch(batch: RestockBatch) {
-    if (!confirm(`Xoá Lần ${batch.batchNumber} (${batch.totalQuantity} món)? Số lượng đã mua sẽ được cập nhật lại.`)) return;
+  async function confirmDeleteBatch() {
+    if (!deletingBatch) return;
     try {
-      await deleteBatch.mutateAsync(batch.id);
-      toast.success(`Đã xoá Lần ${batch.batchNumber}`);
+      await deleteBatch.mutateAsync(deletingBatch.id);
+      toast.success(`Đã xoá Lần ${deletingBatch.batchNumber}`);
+      setDeletingBatch(null);
     } catch (err) {
+      setDeletingBatch(null);
       toast.error(errorMessage(err));
     }
   }
@@ -250,7 +254,7 @@ export default function StockPage() {
                         aria-label={`Xoá Lần ${batch.batchNumber}`}
                         className="text-[#b91c1c] hover:bg-red-50 hover:text-[#b91c1c]"
                         disabled={deleteBatch.isPending}
-                        onClick={() => handleDeleteBatch(batch)}
+                        onClick={() => setDeletingBatch(batch)}
                       >
                         <Trash2Icon className="size-4" />
                       </Button>
@@ -333,6 +337,16 @@ export default function StockPage() {
           onClose={() => setDialogState({ open: false, batch: null })}
         />
       )}
+
+      <ConfirmDialog
+        open={deletingBatch !== null}
+        onOpenChange={(open) => !open && setDeletingBatch(null)}
+        title={`Xoá Lần ${deletingBatch?.batchNumber ?? ""}?`}
+        description={`Lần nhập hàng ${deletingBatch?.totalQuantity ?? 0} món sẽ bị xoá vĩnh viễn và số lượng đã mua trong kho sẽ được tính lại.`}
+        confirmLabel="Xoá lần nhập"
+        pending={deleteBatch.isPending}
+        onConfirm={confirmDeleteBatch}
+      />
     </div>
   );
 }

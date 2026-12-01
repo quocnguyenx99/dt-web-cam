@@ -6,10 +6,11 @@ import { FULFILLMENT_LABEL, FULFILLMENTS, type Fulfillment, PLATFORM_LABEL, type
 import { getAvailablePublicFulfillments } from "@shared/fulfillment";
 import { calcTotals } from "@shared/pricing";
 import { EMPTY_PURCHASE_USAGE, evaluatePurchaseRules } from "@shared/purchase-rules";
-import type { Customer, CustomerWithOpenOrders, OrderDetail, Product } from "@shared/types";
+import type { Customer, CustomerWithOpenOrders, OrderDetail, Product, PurchaseRuleViolation } from "@shared/types";
 import { CustomerPicker, MergePrompt } from "@/components/customer-picker";
 import { ProductImage } from "@/components/order-bits";
 import { ProductPicker } from "@/components/product-picker";
+import { extractPurchaseLimitViolation, PurchaseLimitDialog } from "@/components/purchase-limit-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -91,6 +92,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
   const [recipientAddress, setRecipientAddress] = useState(existing?.recipientAddress ?? "");
   const [shippingFee, setShippingFee] = useState<number | null>(existing?.shippingFee ?? null);
   const [changingCustomer, setChangingCustomer] = useState(false);
+  const [limitViolation, setLimitViolation] = useState<PurchaseRuleViolation | null>(null);
 
   // Mở từ "Tạo đơn mới cho khách này" (?customerId=) → chọn sẵn khách, vẫn hỏi gộp nếu có đơn mở
   const presetId = Number(searchParams.get("customerId")) || undefined;
@@ -171,7 +173,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
   const willRevertStatus = existing?.status === "ready" && addedQty > 0;
   const willRevertPayment = existing?.paymentStatus === "paid" && totals.total > existing.paidAmount;
 
-  async function save() {
+  async function save(overrideLimit = false) {
     if (!customer) return toast.error("Chọn khách hàng trước");
     if (!cart.length) return toast.error("Chọn ít nhất 1 món");
     if (cart.some((l) => !l.itemId && !l.productId)) return toast.error("Có món không còn tồn tại");
@@ -182,18 +184,35 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
       if (existing) {
         const res = await updateOrder.mutateAsync({
           id: existing.id,
-          input: { customerId: customer.id, items, feeMode, feeRate, noteInternal: note, ...delivery },
+          input: { customerId: customer.id, items, feeMode, feeRate, noteInternal: note, ...delivery, ...(overrideLimit ? { overrideLimit: true } : {}) },
         });
+        setLimitViolation(null);
         toast.success(`Đã lưu đơn #${res.order.code}`);
         if (res.revertedToPreparing) toast.info('Đơn đã chuyển về "Đã tiếp nhận" vì có món mới');
         if (res.revertedToUnpaid) toast.warning(`Đơn chuyển về "Chưa thu" – cần thu thêm ${formatVnd(res.extraToCollect)}`);
         navigate(`/admin/orders/${existing.id}`, { replace: true });
       } else {
-        const created = await createOrder.mutateAsync({ campaignId, customerId: customer.id, items, feeMode, feeRate, noteInternal: note, ...delivery });
+        const created = await createOrder.mutateAsync({
+          campaignId,
+          customerId: customer.id,
+          items,
+          feeMode,
+          feeRate,
+          noteInternal: note,
+          ...delivery,
+          ...(overrideLimit ? { overrideLimit: true } : {}),
+        });
+        setLimitViolation(null);
         toast.success(`Đã tạo đơn #${created.code} cho ${created.socialName}`);
         navigate(`/admin/orders/${created.id}`, { replace: true });
       }
     } catch (err) {
+      const violation = !overrideLimit ? extractPurchaseLimitViolation(err) : null;
+      if (violation) {
+        setLimitViolation(violation);
+        return;
+      }
+      setLimitViolation(null);
       toast.error(errorMessage(err));
     }
   }
@@ -395,7 +414,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
             <div role="alert" className="flex gap-2 rounded-xl border border-warning/60 bg-warning/15 p-3 text-sm text-foreground">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
               <div className="flex flex-col gap-1">
-                <p className="font-bold">Cảnh báo vượt rule mua hàng (admin vẫn có thể lưu)</p>
+                <p className="font-bold">Cảnh báo vượt rule mua hàng (cần xác nhận khi lưu)</p>
                 <p className="font-medium">{purchaseRuleCheck.message}</p>
               </div>
             </div>
@@ -423,7 +442,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                 </p>
                 <p className="text-lg font-extrabold text-primary tabular-nums">{formatVnd(totals.total)}</p>
               </div>
-              <Button size="lg" onClick={save} disabled={pending || !cart.length}>
+              <Button size="lg" onClick={() => void save(false)} disabled={pending || !cart.length}>
                 {pending && <Loader2Icon className="animate-spin" />}
                 {existing ? "Lưu thay đổi" : "Tạo đơn"}
               </Button>
@@ -431,6 +450,13 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
           </div>
         </>
       )}
+
+      <PurchaseLimitDialog
+        violation={limitViolation}
+        onClose={() => setLimitViolation(null)}
+        onConfirmOverride={() => save(true)}
+        pending={pending}
+      />
     </div>
   );
 }

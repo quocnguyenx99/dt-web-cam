@@ -7,6 +7,7 @@ import { CustomerFormDialog } from "@/components/customer-form-dialog";
 import { PaymentBadge, StatusBadge } from "@/components/order-bits";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { formatTime, formatVnd } from "@/lib/format";
@@ -19,6 +20,7 @@ export default function CustomerDetailPage() {
   const { data, isPending } = useCustomer(id);
   const remove = useDeleteCustomer();
   const [editing, setEditing] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   if (isPending) return <Skeleton className="h-60" />;
   if (!data) return <p className="py-10 text-center font-medium text-muted-foreground">Không tìm thấy khách hàng</p>;
@@ -34,13 +36,14 @@ export default function CustomerDetailPage() {
     }
   }
 
-  async function onDelete() {
-    if (!confirm(`Xoá khách "${customer.socialName}"?`)) return;
+  async function confirmDelete() {
     try {
       await remove.mutateAsync(customer.id);
       toast.success("Đã xoá khách hàng");
+      setConfirmDeleteOpen(false);
       navigate("/admin/customers", { replace: true });
     } catch (err) {
+      setConfirmDeleteOpen(false);
       toast.error(errorMessage(err));
     }
   }
@@ -73,7 +76,7 @@ export default function CustomerDetailPage() {
             <CopyIcon /> Copy link tra cứu
           </Button>
           {orders.length === 0 && (
-            <Button size="sm" variant="ghost" className="text-destructive" onClick={onDelete}>
+            <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirmDeleteOpen(true)}>
               <Trash2Icon /> Xoá
             </Button>
           )}
@@ -103,6 +106,16 @@ export default function CustomerDetailPage() {
       </div>
 
       <CustomerFormDialog open={editing} onOpenChange={setEditing} customer={customer} />
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title={`Xoá khách "${customer.socialName}"?`}
+        description="Hồ sơ khách hàng này sẽ bị xoá vĩnh viễn khỏi hệ thống và không thể khôi phục."
+        confirmLabel="Xoá khách"
+        pending={remove.isPending}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }
