@@ -172,9 +172,15 @@ describe("evaluateItemUpdate", () => {
     expect(r).toMatchObject({ subtotal: 90000, feeAmount: 10000, discountAmount: 0, total: 100000 });
   });
 
-  it("sửa đơn lên 4 món được áp dụng khuyến mãi 20.000đ", () => {
+  it("sửa đơn lên 4 món không áp dụng khuyến mãi mới", () => {
     const fourItems: ItemRow[] = [{ ...existing[0], quantity: 4 }];
     const r = evaluateItemUpdate(baseState, fourItems, 3, "per_item", 0);
+    expect(r).toMatchObject({ subtotal: 180000, feeAmount: 0, discountAmount: 0, total: 180000 });
+  });
+
+  it("sửa đơn cũ đã lưu discountAmount thì giữ nguyên mức giảm đã lưu", () => {
+    const fourItems: ItemRow[] = [{ ...existing[0], quantity: 4 }];
+    const r = evaluateItemUpdate({ ...baseState, discountAmount: 20000 }, fourItems, 0, "per_item", 0);
     expect(r).toMatchObject({ subtotal: 180000, feeAmount: 0, discountAmount: 20000, total: 160000 });
   });
 

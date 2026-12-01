@@ -1,8 +1,5 @@
 import type { FeeMode } from "./constants";
 
-export const PROMO_MIN_QUANTITY = 4;
-export const PROMO_DISCOUNT_AMOUNT = 20_000;
-
 export interface PricedLine {
   unitPrice: number;
   quantity: number;
@@ -13,19 +10,23 @@ export function calcFee(mode: FeeMode, rate: number, totalQuantity: number): num
   return mode === "per_item" ? rate * totalQuantity : rate;
 }
 
-/** Khuyến mãi: đơn từ 4 món trở lên được giảm 20.000đ. */
-export function calcDiscount(totalQuantity: number, subtotal?: number): number {
-  if (totalQuantity < PROMO_MIN_QUANTITY) return 0;
-  if (subtotal !== undefined) return Math.min(Math.max(0, subtotal), PROMO_DISCOUNT_AMOUNT);
-  return PROMO_DISCOUNT_AMOUNT;
+/** Khuyến mãi tự động cho đơn mới đã tắt (luôn trả về 0). */
+export function calcDiscount(_totalQuantity: number, _subtotal?: number): number {
+  return 0;
 }
 
-/** shippingFee null = phí ship báo sau, chưa cộng vào tổng. */
-export function calcTotals(lines: PricedLine[], feeMode: FeeMode = "per_item", feeRate = 0, shippingFee: number | null = null) {
+/** shippingFee null = phí ship báo sau, chưa cộng vào tổng. preservedDiscount giữ nguyên khuyến mãi đã lưu của đơn cũ khi sửa. */
+export function calcTotals(
+  lines: PricedLine[],
+  feeMode: FeeMode = "per_item",
+  feeRate = 0,
+  shippingFee: number | null = null,
+  preservedDiscount = 0,
+) {
   const subtotal = lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0);
   const quantity = lines.reduce((s, l) => s + l.quantity, 0);
   const feeAmount = calcFee(feeMode, feeRate, quantity);
-  const discountAmount = calcDiscount(quantity, subtotal);
+  const discountAmount = preservedDiscount > 0 ? preservedDiscount : calcDiscount(quantity, subtotal);
   const total = Math.max(0, subtotal - discountAmount + feeAmount + (shippingFee ?? 0));
   return { subtotal, quantity, feeAmount, discountAmount, total };
 }

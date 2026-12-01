@@ -117,7 +117,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
   );
 
   const shipping = fulfillment === "sg_ship" ? shippingFee : null;
-  const totals = calcTotals(cart, feeMode, feeRate, shipping);
+  const totals = calcTotals(cart, feeMode, feeRate, shipping, existing?.discountAmount ?? 0);
   const quantities = useMemo(() => {
     const m = new Map<number, number>();
     for (const l of cart) if (l.productId) m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity);

@@ -243,7 +243,7 @@ export const publicRoutes = new Hono<AppEnv>()
     }
     if (!customer) throw new Error("Không tạo được khách hàng");
 
-    // Đơn mới không tính phí cam (fee = 0), áp dụng khuyến mãi >= 4 món giảm 20.000đ
+    // Đơn mới không tính phí cam (fee = 0)
     const totals = calcTotals(items, "per_item", 0);
     const order = await insertOrderBatchWithNumber(
       db,

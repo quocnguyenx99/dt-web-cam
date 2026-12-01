@@ -247,14 +247,14 @@ export interface ItemUpdateOutcome {
   total: number;
   /** Thêm món vào đơn "Đã soạn xong" → lùi về "Đang soạn" */
   revertedToPreparing: boolean;
-  /** Đơn đã thu mà tổng tăng → về "Chưa thu\", giữ paidAmount để biết còn thiếu bao nhiêu */
+  /** Đơn đã thu mà tổng tăng → về "Chưa thu", giữ paidAmount để biết còn thiếu bao nhiêu */
   revertedToUnpaid: boolean;
   extraToCollect: number;
 }
 
-/** Quy tắc khi sửa món của đơn đang mở. */
+/** Quy tắc khi sửa món của đơn đang mở (giữ nguyên khuyến mãi đã lưu của đơn cũ). */
 export function evaluateItemUpdate(
-  order: Pick<OrderState, "status" | "cancelledAt" | "paymentStatus" | "paidAmount">,
+  order: Pick<OrderState, "status" | "cancelledAt" | "paymentStatus" | "paidAmount"> & { discountAmount?: number },
   items: ItemRow[],
   addedQuantity: number,
   feeMode: FeeMode,
@@ -263,7 +263,7 @@ export function evaluateItemUpdate(
 ): ItemUpdateOutcome {
   if (order.cancelledAt !== null) throw new BusinessError("Đơn đã huỷ, không sửa được");
   if (order.status === "delivered") throw new BusinessError("Đơn đã giao, hãy tạo đơn mới cho khách");
-  const totals = calcTotals(items, feeMode, feeRate, shippingFee);
+  const totals = calcTotals(items, feeMode, feeRate, shippingFee, order.discountAmount ?? 0);
   const revertedToPreparing = order.status === "ready" && addedQuantity > 0;
   const revertedToUnpaid = order.paymentStatus === "paid" && totals.total > order.paidAmount;
   return {

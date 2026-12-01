@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeName } from "./normalize";
-import { calcDiscount, calcFee, calcTotals, PROMO_DISCOUNT_AMOUNT, PROMO_MIN_QUANTITY } from "./pricing";
+import { calcDiscount, calcFee, calcTotals } from "./pricing";
 import { buildVietQr, crc16, transferNote } from "./vietqr";
 
 describe("normalizeName", () => {
@@ -26,15 +26,13 @@ describe("pricing", () => {
     expect(calcFee("per_order", 0, 7)).toBe(0);
     expect(calcFee("per_item", 0, 5)).toBe(0);
   });
-  it("khuyến mãi: dưới 4 món không giảm, từ 4 món trở lên giảm 20.000đ mỗi đơn", () => {
-    expect(PROMO_MIN_QUANTITY).toBe(4);
-    expect(PROMO_DISCOUNT_AMOUNT).toBe(20000);
+  it("khuyến mãi tự động cho đơn mới đã tắt (luôn trả về 0)", () => {
     expect(calcDiscount(0)).toBe(0);
     expect(calcDiscount(1)).toBe(0);
     expect(calcDiscount(3)).toBe(0);
-    expect(calcDiscount(4)).toBe(20000);
-    expect(calcDiscount(5)).toBe(20000);
-    expect(calcDiscount(10)).toBe(20000);
+    expect(calcDiscount(4)).toBe(0);
+    expect(calcDiscount(5)).toBe(0);
+    expect(calcDiscount(10)).toBe(0);
   });
   it("tổng tiền đơn mới (phí = 0) với < 4 món không giảm giá", () => {
     const t = calcTotals([
@@ -43,20 +41,23 @@ describe("pricing", () => {
     ]);
     expect(t).toEqual({ subtotal: 390000, quantity: 3, feeAmount: 0, discountAmount: 0, total: 390000 });
   });
-  it("tổng tiền đơn mới với đúng 4 món được giảm 20.000đ", () => {
-    const t = calcTotals([
+  it("tổng tiền đơn mới từ 4 món trở lên không còn giảm 20.000đ", () => {
+    const four = calcTotals([
       { unitPrice: 120000, quantity: 3 },
       { unitPrice: 150000, quantity: 1 },
     ]);
-    expect(t).toEqual({ subtotal: 510000, quantity: 4, feeAmount: 0, discountAmount: 20000, total: 490000 });
+    expect(four).toEqual({ subtotal: 510000, quantity: 4, feeAmount: 0, discountAmount: 0, total: 510000 });
+
+    const five = calcTotals([{ unitPrice: 120000, quantity: 5 }]);
+    expect(five).toEqual({ subtotal: 600000, quantity: 5, feeAmount: 0, discountAmount: 0, total: 600000 });
   });
-  it("tổng tiền đơn 5 món vẫn giảm cố định 20.000đ mỗi đơn", () => {
-    const t = calcTotals([{ unitPrice: 120000, quantity: 5 }]);
-    expect(t).toEqual({ subtotal: 600000, quantity: 5, feeAmount: 0, discountAmount: 20000, total: 580000 });
+  it("giữ nguyên discountAmount đã lưu khi truyền preservedDiscount (sửa đơn cũ)", () => {
+    const t = calcTotals([{ unitPrice: 120000, quantity: 4 }], "per_item", 0, null, 20000);
+    expect(t).toEqual({ subtotal: 480000, quantity: 4, feeAmount: 0, discountAmount: 20000, total: 460000 });
   });
-  it("giảm giá không làm tổng tiền bị âm khi subtotal < 20.000đ", () => {
-    const t = calcTotals([{ unitPrice: 1000, quantity: 4 }]);
-    expect(t).toEqual({ subtotal: 4000, quantity: 4, feeAmount: 0, discountAmount: 4000, total: 0 });
+  it("giữ tương thích khi preservedDiscount lớn hơn subtotal thì tổng không bị âm", () => {
+    const t = calcTotals([{ unitPrice: 1000, quantity: 4 }], "per_item", 0, null, 20000);
+    expect(t).toEqual({ subtotal: 4000, quantity: 4, feeAmount: 0, discountAmount: 20000, total: 0 });
   });
   it("giữ tương thích đơn cũ có phí cam", () => {
     const t = calcTotals(

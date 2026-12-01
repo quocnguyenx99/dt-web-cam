@@ -379,7 +379,7 @@ export const orderRoutes = new Hono<AppEnv>()
 
     const now = Date.now();
     // Phí ship (nếu có) giữ ở đơn gốc
-    const keepTotals = calcTotals(staying, order.feeMode, order.feeRate, order.shippingFee);
+    const keepTotals = calcTotals(staying, order.feeMode, order.feeRate, order.shippingFee, order.discountAmount);
     const newTotals = calcTotals(moving, order.feeMode, order.feeRate);
     const created = await insertOrderWithNumber(db, {
       campaignId: order.campaignId,

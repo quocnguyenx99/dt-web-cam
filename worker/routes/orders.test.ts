@@ -1,7 +1,8 @@
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { PurchaseLimitErrorBody } from "../../shared/types";
-import { campaigns, customers, products } from "../db/schema";
+import { campaigns, customers, orders, products } from "../db/schema";
 import { createDb } from "../lib/db";
 import { BusinessError } from "../lib/order-logic";
 import { createInMemoryD1 } from "../test-utils/in-memory-d1";
@@ -235,5 +236,67 @@ describe("orderRoutes admin purchase limit check + override", () => {
     expect(restoreAllowed.status).toBe(200);
     const restored = (await restoreAllowed.json()) as { cancelledAt: number | null };
     expect(restored.cancelledAt).toBeNull();
+  });
+});
+
+describe("orderRoutes discount behavior (DWC-26)", () => {
+  it("POST /api/orders với 4 món không áp dụng giảm giá 20.000đ", async () => {
+    const { app, db } = setupOrdersApp();
+    const { campaign, customer, cheapMerch } = await seedCampaignCustomerProducts(db);
+
+    const res = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        campaignId: campaign.id,
+        customerId: customer.id,
+        items: [{ productId: cheapMerch.id, quantity: 4 }],
+        fulfillment: "sg_pickup",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { subtotal: number; discountAmount: number; total: number };
+    expect(created.subtotal).toBe(400_000);
+    expect(created.discountAmount).toBe(0);
+    expect(created.total).toBe(400_000);
+  });
+
+  it("PUT /api/orders/:id giữ nguyên discountAmount đã lưu trên đơn cũ", async () => {
+    const { app, db } = setupOrdersApp();
+    const { campaign, customer, cheapMerch } = await seedCampaignCustomerProducts(db);
+
+    const createRes = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        campaignId: campaign.id,
+        customerId: customer.id,
+        items: [{ productId: cheapMerch.id, quantity: 4 }],
+        fulfillment: "sg_pickup",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number; items: { id: number; productId: number }[] };
+
+    // Giả lập đơn cũ đã được lưu khuyến mãi 20.000đ trong DB
+    await db
+      .update(orders)
+      .set({ discountAmount: 20_000, total: 380_000 })
+      .where(eq(orders.id, created.id));
+
+    const editRes = await app.request(`/api/orders/${created.id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        customerId: customer.id,
+        items: [{ itemId: created.items[0].id, productId: cheapMerch.id, quantity: 5 }],
+        fulfillment: "concert_day4",
+      }),
+    });
+    expect(editRes.status).toBe(200);
+    const body = (await editRes.json()) as { order: { subtotal: number; discountAmount: number; total: number } };
+    expect(body.order.subtotal).toBe(500_000);
+    expect(body.order.discountAmount).toBe(20_000);
+    expect(body.order.total).toBe(480_000);
   });
 });

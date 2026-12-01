@@ -61,7 +61,6 @@ export const DEFAULT_PURCHASE_RULES = [
   "🐰 Rule mua hàng",
   "• Mỗi tài khoản Threads được mua tối đa 5 món, tổng không quá 800.000đ (cộng dồn tất cả đơn bạn đã đặt).",
   "• Đơn có Box thẻ 1.200.000đ: tối đa 3 món, tổng không quá 1.600.000đ.",
-  "• Đơn từ 4 món được giảm ngay 20.000đ.",
   "• Bạn có thể đặt nhiều đơn, miễn tổng các đơn vẫn đúng rule nha!",
 ].join("\n");
 
