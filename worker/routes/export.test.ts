@@ -109,6 +109,65 @@ describe("GET /api/admin/export/data", () => {
   });
 });
 
+describe("GET /api/admin/export/status", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("trả 400 khi thiếu campaignId và 404 khi không có đợt bán", async () => {
+    const app = createTestApp({ select: vi.fn().mockReturnValueOnce(chainableResult(undefined)) });
+    const missing = await app.request("/api/admin/export/status", { method: "GET" }, {});
+    expect(missing.status).toBe(400);
+
+    const notFound = await app.request("/api/admin/export/status?campaignId=99", { method: "GET" }, {});
+    expect(notFound.status).toBe(404);
+  });
+
+  it("trả syncedAt = null khi chưa sync và trả trạng thái đã lưu khi có marker", async () => {
+    const selectMock = vi
+      .fn()
+      // Lần 1: chưa có marker
+      .mockReturnValueOnce(chainableResult({ id: 3, name: "ATVNCG2026" }))
+      .mockReturnValueOnce(chainableResult(undefined))
+      // Lần 2: đã có marker
+      .mockReturnValueOnce(chainableResult({ id: 3, name: "ATVNCG2026" }))
+      .mockReturnValueOnce(
+        chainableResult({
+          key: "sheets_sync:3",
+          value: JSON.stringify({
+            fingerprint: "fp-1",
+            syncedAt: 1_764_500_000_000,
+            ordersWritten: 15,
+            batchesWritten: 2,
+            spreadsheetUrl: "https://docs.google.com/spreadsheets/d/sheet-123/edit",
+          }),
+        }),
+      );
+
+    const app = createTestApp({ select: selectMock });
+
+    const resEmpty = await app.request("/api/admin/export/status?campaignId=3", { method: "GET" }, {});
+    expect(resEmpty.status).toBe(200);
+    expect(await resEmpty.json()).toEqual({
+      campaignId: 3,
+      syncedAt: null,
+      ordersWritten: null,
+      batchesWritten: null,
+      spreadsheetUrl: null,
+    });
+
+    const resFilled = await app.request("/api/admin/export/status?campaignId=3", { method: "GET" }, {});
+    expect(resFilled.status).toBe(200);
+    expect(await resFilled.json()).toEqual({
+      campaignId: 3,
+      syncedAt: 1_764_500_000_000,
+      ordersWritten: 15,
+      batchesWritten: 2,
+      spreadsheetUrl: "https://docs.google.com/spreadsheets/d/sheet-123/edit",
+    });
+  });
+});
+
 describe("POST /api/admin/export/sheets", () => {
   afterEach(() => {
     vi.restoreAllMocks();

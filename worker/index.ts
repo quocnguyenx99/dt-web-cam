@@ -3,6 +3,7 @@ import { getCookie } from "hono/cookie";
 import { createDb } from "./lib/db";
 import { BusinessError } from "./lib/order-logic";
 import { COOKIE_NAME, verifySessionToken } from "./lib/session";
+import { syncOpenCampaignsToSheets } from "./lib/sheets-sync";
 import { authRoutes } from "./routes/auth";
 import { campaignRoutes } from "./routes/campaigns";
 import { customerRoutes } from "./routes/customers";
@@ -15,7 +16,7 @@ import { stockRoutes } from "./routes/stock";
 import { imageRoutes, uploadRoutes } from "./routes/uploads";
 import type { AppEnv } from "./types";
 
-const app = new Hono<AppEnv>();
+export const app = new Hono<AppEnv>();
 
 app.use("*", async (c, next) => {
   await next();
@@ -62,4 +63,15 @@ app.onError((err, c) => {
   return c.json({ error: "Có lỗi xảy ra, vui lòng thử lại" }, 500);
 });
 
-export default app;
+export async function scheduled(_controller: ScheduledController, env: AppEnv["Bindings"], _ctx: ExecutionContext) {
+  const outcomes = await syncOpenCampaignsToSheets(createDb(env.DB), env);
+  const changed = outcomes.filter((o) => o.status !== "skipped");
+  if (changed.length > 0) {
+    console.log("[sheets-sync] cron outcomes:", JSON.stringify(changed));
+  }
+}
+
+export default {
+  fetch: app.fetch,
+  scheduled,
+} satisfies ExportedHandler<AppEnv["Bindings"]>;

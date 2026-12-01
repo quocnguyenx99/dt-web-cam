@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import app from "./index";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import worker, { app, scheduled } from "./index";
 import { createSessionToken, SESSION_TTL_MS, verifySessionToken } from "./lib/session";
 
 const mockEnv = {
@@ -10,6 +10,10 @@ const mockEnv = {
 } as unknown as Env;
 
 describe("worker security headers & session TTL", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("SESSION_TTL_MS bằng 7 ngày và token hết hạn sau 7 ngày", async () => {
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
     expect(SESSION_TTL_MS).toBe(sevenDaysMs);
@@ -35,5 +39,11 @@ describe("worker security headers & session TTL", () => {
 
     const badImg = await app.request("/img/%E0%A4%A", {}, mockEnv);
     expect(badImg.status).toBe(404);
+  });
+
+  it("default export cung cấp cả fetch và scheduled handler", async () => {
+    expect(typeof worker.fetch).toBe("function");
+    expect(typeof worker.scheduled).toBe("function");
+    await expect(scheduled({} as ScheduledController, mockEnv, {} as ExecutionContext)).resolves.toBeUndefined();
   });
 });

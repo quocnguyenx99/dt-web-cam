@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { useCurrentCampaign } from "@/lib/campaign";
 import { formatVnd } from "@/lib/format";
-import { type StatsWhere, useExportSheets, useStats } from "@/lib/queries";
+import { type StatsWhere, useExportSheets, useSheetsSyncStatus, useStats } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const WHERE_FILTERS: { value: StatsWhere; label: string }[] = [
@@ -18,11 +18,23 @@ const WHERE_FILTERS: { value: StatsWhere; label: string }[] = [
   { value: "sg", label: "Sài Gòn" },
 ];
 
+const vnHourMinuteFormatter = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function formatSyncHour(ms: number): string {
+  return vnHourMinuteFormatter.format(ms);
+}
+
 export default function StatsPage() {
   const { campaign } = useCurrentCampaign();
   const [where, setWhere] = useState<StatsWhere>("all");
   const [lastExport, setLastExport] = useState<SheetsExportResult | null>(null);
   const { data, isPending, isPlaceholderData } = useStats({ campaignId: campaign?.id, where });
+  const { data: syncStatus } = useSheetsSyncStatus(campaign?.id);
   const exportSheets = useExportSheets();
 
   async function handleExportSheets() {
@@ -49,17 +61,39 @@ export default function StatsPage() {
           <h1 className="text-xl font-extrabold text-foreground">Tổng kết</h1>
           <p className="text-sm font-semibold text-muted-foreground">{campaign?.name}</p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleExportSheets}
-          disabled={!campaign?.id || exportSheets.isPending}
-          className="border-primary/40 text-primary hover:bg-pink"
-        >
-          {exportSheets.isPending ? <Loader2Icon className="animate-spin" /> : <FileSpreadsheetIcon />}
-          {exportSheets.isPending ? "Đang xuất..." : "Xuất Google Sheet"}
-        </Button>
+        <div className="flex flex-col items-end gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportSheets}
+            disabled={!campaign?.id || exportSheets.isPending}
+            className="border-primary/40 text-primary hover:bg-pink"
+          >
+            {exportSheets.isPending ? <Loader2Icon className="animate-spin" /> : <FileSpreadsheetIcon />}
+            {exportSheets.isPending ? "Đang xuất..." : "Xuất Google Sheet"}
+          </Button>
+          {campaign?.id && (
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <span>
+                {syncStatus?.syncedAt
+                  ? `Sheet tự đồng bộ · lần cuối ${formatSyncHour(syncStatus.syncedAt)}`
+                  : "Sheet tự đồng bộ · đang chờ đồng bộ"}
+              </span>
+              {syncStatus?.spreadsheetUrl && (
+                <a
+                  href={syncStatus.spreadsheetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 font-bold text-primary hover:underline"
+                >
+                  Mở sheet
+                  <ExternalLinkIcon className="size-3" />
+                </a>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {lastExport && (

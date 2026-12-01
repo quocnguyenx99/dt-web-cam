@@ -23,6 +23,7 @@ import type {
   RestockBatch,
   SheetsExportPayload,
   SheetsExportResult,
+  SheetsSyncStatus,
   Stats,
   StockReport,
   UpdateOrderResult,
@@ -312,10 +313,23 @@ export function useStats(params: { campaignId?: number; where?: StatsWhere }) {
   });
 }
 
+export function useSheetsSyncStatus(campaignId: number | undefined) {
+  return useQuery({
+    queryKey: ["export", "sheets-status", campaignId],
+    queryFn: () => api<SheetsSyncStatus>(`/api/admin/export/status?campaignId=${campaignId}`),
+    enabled: !!campaignId,
+    refetchInterval: REFRESH_MS,
+  });
+}
+
 export function useExportSheets() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (campaignId: number) =>
       api<SheetsExportResult>("/api/admin/export/sheets", { method: "POST", json: { campaignId } }),
+    onSuccess: (_data, campaignId) => {
+      qc.invalidateQueries({ queryKey: ["export", "sheets-status", campaignId] });
+    },
   });
 }
 

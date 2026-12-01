@@ -354,6 +354,14 @@ export interface SheetsExportResult {
   batchesWritten: number;
 }
 
+export interface SheetsSyncStatus {
+  campaignId: number;
+  syncedAt: number | null;
+  ordersWritten: number | null;
+  batchesWritten: number | null;
+  spreadsheetUrl: string | null;
+}
+
 export interface UpdateOrderResult {
   order: OrderDetail;
   /** đơn bị lùi từ "Đã đủ hàng" về "Đã tiếp nhận" do thêm món */
