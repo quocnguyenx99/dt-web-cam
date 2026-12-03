@@ -161,10 +161,21 @@ export async function resetLoginFailures(db: DB, ip: string): Promise<void> {
   await db.delete(settings).where(eq(settings.key, loginFailIpKey(ip)));
 }
 
+export async function pruneExpiredLookupRateLimits(db: DB, now = Date.now()): Promise<void> {
+  if (!canUseSettingsStore(db)) return;
+  const expiredBefore = now - LOOKUP_WINDOW_MS;
+  await db
+    .delete(settings)
+    .where(
+      sql`${settings.key} >= ${LOOKUP_RL_PREFIX} AND ${settings.key} < 'lookup_rl;' AND json_valid(${settings.value}) = 1 AND COALESCE(CAST(json_extract(${settings.value}, '$.windowStart') AS INTEGER), 0) <= ${expiredBefore}`,
+    );
+}
+
 export async function consumeLookupRateLimit(
   db: DB,
   ip: string,
   now = Date.now(),
+  opts?: { prune?: boolean },
 ): Promise<{ allowed: boolean; count: number }> {
   if (!canUseSettingsStore(db)) return { allowed: true, count: 1 };
   const key = lookupRateLimitKey(ip);
@@ -191,5 +202,8 @@ export async function consumeLookupRateLimit(
     .get();
 
   const state = parseRateLimitWindowState(updated?.value) ?? { count: 1, windowStart: now };
+  if (opts?.prune ?? (state.count === 1 && Math.random() < 0.1)) {
+    await pruneExpiredLookupRateLimits(db, now).catch(() => {});
+  }
   return { allowed: state.count <= LOOKUP_MAX_REQUESTS, count: state.count };
 }

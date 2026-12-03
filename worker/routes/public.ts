@@ -321,12 +321,12 @@ export const publicRoutes = new Hono<AppEnv>()
   })
   /** Tra danh sách đơn tối thiểu bằng social name (không trả PII hay accessKey). */
   .post("/lookup", validate("json", lookupSchema), async (c) => {
+    const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại");
+    if (blocked) return blocked;
     const d1Limit = await consumeLookupRateLimit(c.var.db, getClientIp(c));
     if (!d1Limit.allowed) {
       return c.json({ error: "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại" }, 429);
     }
-    const blocked = await limited(c, c.env.LOOKUP_LIMITER, "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại");
-    if (blocked) return blocked;
     const nameNormalized = normalizeName(c.req.valid("json").name);
     if (!nameNormalized) return c.json({ error: "Không tìm thấy đơn hàng với tên này" }, 404);
     const db = c.var.db;

@@ -168,6 +168,7 @@ export const createOrderSchema = feeSchema
     shippingFee: money.nullable().default(null),
     overrideLimit: z.boolean().optional(),
     ...deliveryFields,
+    fulfillment: z.enum(PUBLIC_FULFILLMENTS, { message: "Chọn cách nhận hàng hợp lệ" }),
   })
   .superRefine(requireShipInfo);
 export type CreateOrderInput = z.input<typeof createOrderSchema>;

@@ -239,6 +239,93 @@ describe("orderRoutes admin purchase limit check + override", () => {
   });
 });
 
+describe("orderRoutes fulfillment options", () => {
+  it("POST /api/orders từ chối fulfillment cũ ('concert', 'sg_ship') với 400", async () => {
+    const { app, db } = setupOrdersApp();
+    const { campaign, customer, cheapMerch } = await seedCampaignCustomerProducts(db);
+
+    for (const legacy of ["concert", "sg_ship"] as const) {
+      const res = await app.request("/api/orders", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          campaignId: campaign.id,
+          customerId: customer.id,
+          items: [{ productId: cheapMerch.id, quantity: 1 }],
+          fulfillment: legacy,
+          ...(legacy === "sg_ship"
+            ? { recipientName: "A", recipientPhone: "0901234567", recipientAddress: "Q1" }
+            : {}),
+        }),
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("PUT /api/orders/:id vẫn giữ được fulfillment cũ ('concert', 'sg_ship') khi sửa đơn lịch sử", async () => {
+    const { app, db } = setupOrdersApp();
+    const { campaign, customer, cheapMerch } = await seedCampaignCustomerProducts(db);
+
+    const createRes = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        campaignId: campaign.id,
+        customerId: customer.id,
+        items: [{ productId: cheapMerch.id, quantity: 1 }],
+        fulfillment: "sg_pickup",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number; items: { id: number }[] };
+
+    // Giả lập đơn cũ mang fulfillment "concert"
+    await db.update(orders).set({ fulfillment: "concert" }).where(eq(orders.id, created.id));
+    const editConcert = await app.request(`/api/orders/${created.id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        customerId: customer.id,
+        items: [{ itemId: created.items[0].id, productId: cheapMerch.id, quantity: 2 }],
+        fulfillment: "concert",
+      }),
+    });
+    expect(editConcert.status).toBe(200);
+    const concertBody = (await editConcert.json()) as { order: { fulfillment: string } };
+    expect(concertBody.order.fulfillment).toBe("concert");
+
+    // Giả lập đơn cũ mang fulfillment "sg_ship"
+    await db
+      .update(orders)
+      .set({
+        fulfillment: "sg_ship",
+        recipientName: "Khách cũ",
+        recipientPhone: "0901234567",
+        recipientAddress: "123 Lê Lợi",
+        shippingFee: 30_000,
+      })
+      .where(eq(orders.id, created.id));
+
+    const editShip = await app.request(`/api/orders/${created.id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        customerId: customer.id,
+        items: [{ itemId: created.items[0].id, productId: cheapMerch.id, quantity: 2 }],
+        fulfillment: "sg_ship",
+        recipientName: "Khách cũ",
+        recipientPhone: "0901234567",
+        recipientAddress: "123 Lê Lợi",
+        shippingFee: 30_000,
+      }),
+    });
+    expect(editShip.status).toBe(200);
+    const shipBody = (await editShip.json()) as { order: { fulfillment: string; shippingFee: number | null } };
+    expect(shipBody.order.fulfillment).toBe("sg_ship");
+    expect(shipBody.order.shippingFee).toBe(30_000);
+  });
+});
+
 describe("orderRoutes discount behavior (DWC-26)", () => {
   it("POST /api/orders với 4 món không áp dụng giảm giá 20.000đ", async () => {
     const { app, db } = setupOrdersApp();

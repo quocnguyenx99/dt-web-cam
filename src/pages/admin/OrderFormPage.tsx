@@ -2,7 +2,7 @@ import { AlertTriangleIcon, ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, Use
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { FULFILLMENT_LABEL, FULFILLMENTS, type Fulfillment, PLATFORM_LABEL, type ProductKind } from "@shared/constants";
+import { FULFILLMENT_LABEL, type Fulfillment, PLATFORM_LABEL, type ProductKind, PUBLIC_FULFILLMENTS, type PublicFulfillment } from "@shared/constants";
 import { getAvailablePublicFulfillments } from "@shared/fulfillment";
 import { calcTotals } from "@shared/pricing";
 import { EMPTY_PURCHASE_USAGE, evaluatePurchaseRules } from "@shared/purchase-rules";
@@ -32,6 +32,10 @@ interface CartLine {
   imageKey: string | null;
   unitPrice: number;
   quantity: number;
+}
+
+function isPublicFulfillment(value: Fulfillment): value is PublicFulfillment {
+  return (PUBLIC_FULFILLMENTS as readonly string[]).includes(value);
 }
 
 export default function OrderFormPage() {
@@ -87,6 +91,10 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
   const [fulfillment, setFulfillment] = useState<Fulfillment>(
     () => existing?.fulfillment ?? getAvailablePublicFulfillments(Date.now())[0]?.value ?? "sg_pickup",
   );
+  const fulfillmentOptions: Fulfillment[] =
+    existing && !isPublicFulfillment(existing.fulfillment)
+      ? [...PUBLIC_FULFILLMENTS, existing.fulfillment]
+      : [...PUBLIC_FULFILLMENTS];
   const [recipientName, setRecipientName] = useState(existing?.recipientName ?? "");
   const [recipientPhone, setRecipientPhone] = useState(existing?.recipientPhone ?? "");
   const [recipientAddress, setRecipientAddress] = useState(existing?.recipientAddress ?? "");
@@ -192,6 +200,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
         if (res.revertedToUnpaid) toast.warning(`Đơn chuyển về "Chưa thu" – cần thu thêm ${formatVnd(res.extraToCollect)}`);
         navigate(`/admin/orders/${existing.id}`, { replace: true });
       } else {
+        const createFulfillment: PublicFulfillment = isPublicFulfillment(fulfillment) ? fulfillment : "sg_pickup";
         const created = await createOrder.mutateAsync({
           campaignId,
           customerId: customer.id,
@@ -200,6 +209,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
           feeRate,
           noteInternal: note,
           ...delivery,
+          fulfillment: createFulfillment,
           ...(overrideLimit ? { overrideLimit: true } : {}),
         });
         setLimitViolation(null);
@@ -321,7 +331,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
             <h2 className="text-base font-extrabold text-foreground">4. Nhận hàng</h2>
             <Card className="flex flex-col gap-4 p-4">
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Hình thức nhận">
-                {FULFILLMENTS.map((f) => (
+                {fulfillmentOptions.map((f) => (
                   <button
                     key={f}
                     type="button"

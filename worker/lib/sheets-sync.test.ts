@@ -19,8 +19,6 @@ import {
   exportCampaignToSheets,
   getSheetsSyncMarker,
   getSheetsSyncStatus,
-  syncCampaignIfChanged,
-  syncOpenCampaignsToSheets,
 } from "./sheets-sync";
 
 function createInMemoryD1() {
@@ -181,20 +179,20 @@ async function seedCampaign(db: ReturnType<typeof createDb>, opts?: { isOpen?: b
   return { campaign, product, customer, order };
 }
 
-describe("sheets-sync cron & fingerprint", () => {
+describe("sheets-sync manual export & fingerprint", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("lần đầu sync ghi marker, lần sau không đổi thì bỏ qua không gọi Apps Script", async () => {
+  it("xuất tay exportCampaignToSheets ghi marker và getSheetsSyncStatus trả về đúng trạng thái", async () => {
     const { d1 } = createInMemoryD1();
     const db = createDb(d1);
     const { campaign } = await seedCampaign(db);
     const fetchSpy = mockAppsScriptSuccess();
 
-    const first = await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 1_764_100_000_000 });
-    expect(first.status).toBe("synced");
-    expect(first.result?.ordersWritten).toBe(1);
+    const result = await exportCampaignToSheets(db, syncEnv, campaign.id, { now: 1_764_100_000_000 });
+    expect(result.ok).toBe(true);
+    expect(result.ordersWritten).toBe(1);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     const status = await getSheetsSyncStatus(db, campaign.id);
@@ -205,64 +203,50 @@ describe("sheets-sync cron & fingerprint", () => {
       batchesWritten: 0,
       spreadsheetUrl: "https://docs.google.com/spreadsheets/d/sheet-sync/edit",
     });
-
-    const second = await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 1_764_100_060_000 });
-    expect(second.status).toBe("skipped");
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("đổi fingerprint khi cập nhật đơn, huỷ đơn, sửa tên khách, thêm/sửa kho hoặc sửa sản phẩm", async () => {
     const { d1 } = createInMemoryD1();
     const db = createDb(d1);
     const { campaign, product, customer, order } = await seedCampaign(db);
-    const fetchSpy = mockAppsScriptSuccess();
 
-    await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 1_000 });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const fp0 = await computeCampaignExportFingerprint(db, campaign.id);
 
     // 1. Đổi trạng thái đơn (ready)
     await db.update(orders).set({ status: "ready", updatedAt: 2_000 }).where(eq(orders.id, order.id));
-    expect((await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 2_000 })).status).toBe("synced");
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const fp1 = await computeCampaignExportFingerprint(db, campaign.id);
+    expect(fp1).not.toBe(fp0);
 
-    // 2. Thêm lần nhập kho + sửa ghi chú nhập kho
+    // 2. Thêm lần nhập kho
     const batch = await db
       .insert(restockBatches)
       .values({ campaignId: campaign.id, batchNumber: 1, note: "Đợt 1", createdAt: 3_000 })
       .returning()
       .get();
     await db.insert(restockItems).values({ batchId: batch.id, productId: product.id, quantity: 2 });
-    const afterBatch = await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 3_000 });
-    expect(afterBatch.status).toBe("synced");
-    expect(afterBatch.result?.batchesWritten).toBe(1);
-    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    const fp2 = await computeCampaignExportFingerprint(db, campaign.id);
+    expect(fp2).not.toBe(fp1);
 
     // 3. Đổi tên socialName của khách
     await db.update(customers).set({ socialName: "@fan_renamed" }).where(eq(customers.id, customer.id));
-    expect((await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 4_000 })).status).toBe("synced");
-    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    const fp3 = await computeCampaignExportFingerprint(db, campaign.id);
+    expect(fp3).not.toBe(fp2);
 
     // 4. Sửa sản phẩm
     await db.update(products).set({ variant: "Size XL", updatedAt: 5_000 }).where(eq(products.id, product.id));
-    expect((await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 5_000 })).status).toBe("synced");
-    expect(fetchSpy).toHaveBeenCalledTimes(5);
+    const fp4 = await computeCampaignExportFingerprint(db, campaign.id);
+    expect(fp4).not.toBe(fp3);
 
     // 5. Huỷ đơn -> payload chỉ còn 0 đơn hoạt động
     await db
       .update(orders)
       .set({ cancelledAt: 6_000, updatedAt: 6_000 })
       .where(eq(orders.id, order.id));
-    const afterCancel = await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 6_000 });
-    expect(afterCancel.status).toBe("synced");
-    expect(afterCancel.result?.ordersWritten).toBe(0);
-    expect(fetchSpy).toHaveBeenCalledTimes(6);
-
-    // Không đổi nữa -> skip
-    expect((await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 7_000 })).status).toBe("skipped");
-    expect(fetchSpy).toHaveBeenCalledTimes(6);
+    const fp5 = await computeCampaignExportFingerprint(db, campaign.id);
+    expect(fp5).not.toBe(fp4);
   });
 
-  it("khi Apps Script lỗi (502/Timeout) không cập nhật marker để phút sau tự thử lại", async () => {
+  it("khi Apps Script lỗi (502) không cập nhật marker đã lưu trước đó", async () => {
     const { d1 } = createInMemoryD1();
     const db = createDb(d1);
     const { campaign, order } = await seedCampaign(db);
@@ -293,54 +277,24 @@ describe("sheets-sync cron & fingerprint", () => {
         ),
       );
 
-    await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 1_000 });
+    await exportCampaignToSheets(db, syncEnv, campaign.id, { now: 1_000 });
     const markerBefore = await getSheetsSyncMarker(db, campaign.id);
     expect(markerBefore?.syncedAt).toBe(1_000);
 
-    // Thay đổi đơn -> lần sync này lỗi 502
+    // Thay đổi đơn -> xuất lần này lỗi 502
     await db.update(orders).set({ status: "ready", updatedAt: 2_000 }).where(eq(orders.id, order.id));
-    const failed = await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 2_000 });
-    expect(failed.status).toBe("error");
+    await expect(exportCampaignToSheets(db, syncEnv, campaign.id, { now: 2_000 })).rejects.toThrow();
 
     // Marker vẫn giữ fingerprint & timestamp cũ
     const markerAfterFail = await getSheetsSyncMarker(db, campaign.id);
     expect(markerAfterFail).toEqual(markerBefore);
 
-    // Lần chạy kế tiếp tự retry và thành công
-    const retried = await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 3_000 });
-    expect(retried.status).toBe("synced");
+    // Xuất lại thành công -> marker cập nhật
+    const retried = await exportCampaignToSheets(db, syncEnv, campaign.id, { now: 3_000 });
+    expect(retried.ok).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(3);
     const markerAfterRetry = await getSheetsSyncMarker(db, campaign.id);
     expect(markerAfterRetry?.syncedAt).toBe(3_000);
     expect(markerAfterRetry?.fingerprint).toBe(await computeCampaignExportFingerprint(db, campaign.id));
-  });
-
-  it("syncOpenCampaignsToSheets chỉ sync đợt đang mở (isOpen = true) và bỏ qua đợt đóng", async () => {
-    const { d1 } = createInMemoryD1();
-    const db = createDb(d1);
-    const openSeed = await seedCampaign(db, { isOpen: true, name: "Open Campaign" });
-    await seedCampaign(db, { isOpen: false, name: "Closed Campaign" });
-
-    const fetchSpy = mockAppsScriptSuccess();
-    const outcomes = await syncOpenCampaignsToSheets(db, syncEnv, { now: 9_000 });
-
-    expect(outcomes).toHaveLength(1);
-    expect(outcomes[0]).toMatchObject({ campaignId: openSeed.campaign.id, status: "synced" });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it("xuất tay exportCampaignToSheets cũng cập nhật marker để cron không xuất trùng ngay sau đó", async () => {
-    const { d1 } = createInMemoryD1();
-    const db = createDb(d1);
-    const { campaign } = await seedCampaign(db);
-    const fetchSpy = mockAppsScriptSuccess();
-
-    const manual = await exportCampaignToSheets(db, syncEnv, campaign.id, { now: 5_000 });
-    expect(manual.ok).toBe(true);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-
-    const cronOutcome = await syncCampaignIfChanged(db, syncEnv, campaign.id, { now: 6_000 });
-    expect(cronOutcome.status).toBe("skipped");
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

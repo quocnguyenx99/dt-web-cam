@@ -1,11 +1,11 @@
 import { AlertTriangleIcon, Loader2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PLATFORM_LABEL, PLATFORMS, type Platform } from "@shared/constants";
+import { PLATFORM_LABEL } from "@shared/constants";
 import type { Customer, CustomerWithOpenOrders } from "@shared/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input, NativeSelect, Textarea } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, errorMessage } from "@/lib/api";
 import { formatAgo } from "@/lib/format";
@@ -24,14 +24,12 @@ interface Props {
 export function CustomerFormDialog({ open, onOpenChange, customer, initialName = "", onSaved, onUseExisting }: Props) {
   const save = useSaveCustomer();
   const [socialName, setSocialName] = useState("");
-  const [platform, setPlatform] = useState<Platform | "">("");
   const [note, setNote] = useState("");
   const [duplicate, setDuplicate] = useState<CustomerWithOpenOrders | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setSocialName(customer?.socialName ?? initialName);
-    setPlatform(customer?.platform ?? "");
     setNote(customer?.note ?? "");
     setDuplicate(null);
   }, [open, customer, initialName]);
@@ -41,7 +39,11 @@ export function CustomerFormDialog({ open, onOpenChange, customer, initialName =
     try {
       const saved = await save.mutateAsync({
         id: customer?.id,
-        input: { socialName, platform: platform || null, note },
+        input: {
+          socialName,
+          platform: customer ? customer.platform : "threads",
+          note,
+        },
       });
       toast.success(customer ? "Đã lưu khách hàng" : "Đã thêm khách hàng");
       onSaved?.(saved);
@@ -97,17 +99,6 @@ export function CustomerFormDialog({ open, onOpenChange, customer, initialName =
           <div className="grid gap-1.5">
             <Label htmlFor="c-name">Social name *</Label>
             <Input id="c-name" autoComplete="off" value={socialName} onChange={(e) => setSocialName(e.target.value)} required maxLength={100} />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="c-platform">Nền tảng</Label>
-            <NativeSelect id="c-platform" value={platform} onChange={(e) => setPlatform(e.target.value as Platform | "")}>
-              <option value="">— Không chọn —</option>
-              {PLATFORMS.map((p) => (
-                <option key={p} value={p}>
-                  {PLATFORM_LABEL[p]}
-                </option>
-              ))}
-            </NativeSelect>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="c-note">Ghi chú nội bộ</Label>

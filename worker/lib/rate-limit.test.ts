@@ -15,6 +15,7 @@ import {
   LOGIN_LOCKED_MESSAGE,
   LOOKUP_MAX_REQUESTS,
   LOOKUP_WINDOW_MS,
+  lookupRateLimitKey,
   recordLoginFailure,
   resetLoginFailures,
 } from "./rate-limit";
@@ -200,6 +201,37 @@ describe("D1 rate limiter & login lockout (SEC-02)", () => {
     });
   });
 
+  it("consumeLookupRateLimit dọn các key lookup_rl:* hết hạn mà vẫn giữ key còn hạn và settings khác", async () => {
+    const { sqlite, d1 } = createInMemoryD1();
+    const db = createDb(d1);
+    const t0 = 1_764_500_000_000;
+
+    sqlite
+      .prepare("INSERT INTO settings (key, value) VALUES (?, ?)")
+      .run("app", JSON.stringify({ shopName: "Pick merch" }));
+    sqlite
+      .prepare("INSERT INTO settings (key, value) VALUES (?, ?)")
+      .run("login_fail:1.2.3.4", JSON.stringify({ count: 2, windowStart: t0 - 120_000, lockedUntil: null }));
+    sqlite
+      .prepare("INSERT INTO settings (key, value) VALUES (?, ?)")
+      .run(lookupRateLimitKey("198.51.100.10"), JSON.stringify({ count: 3, windowStart: t0 - LOOKUP_WINDOW_MS }));
+    sqlite
+      .prepare("INSERT INTO settings (key, value) VALUES (?, ?)")
+      .run(lookupRateLimitKey("198.51.100.11"), JSON.stringify({ count: 2, windowStart: t0 - 10_000 }));
+
+    await consumeLookupRateLimit(db, "198.51.100.12", t0, { prune: true });
+
+    const remainingKeys = (sqlite.prepare("SELECT key FROM settings ORDER BY key ASC").all() as { key: string }[]).map(
+      (r) => r.key,
+    );
+    expect(remainingKeys).toEqual([
+      "app",
+      "login_fail:1.2.3.4",
+      lookupRateLimitKey("198.51.100.11"),
+      lookupRateLimitKey("198.51.100.12"),
+    ]);
+  });
+
   it("POST /api/auth/login: 5 lần sai -> lần 6 trả 429 (kể cả mật khẩu đúng); login đúng trước khi khoá sẽ reset bộ đếm", async () => {
     const { d1 } = createInMemoryD1();
     const env = makeEnv(d1);
@@ -279,6 +311,28 @@ describe("D1 rate limiter & login lockout (SEC-02)", () => {
       env,
     );
     expect(badActorOnPublic.status).toBe(200);
+  });
+
+  it("POST /api/public/lookup kiểm tra LOOKUP_LIMITER trước khi ghi D1 và trả 429 khi bị chặn ở edge", async () => {
+    const { sqlite, d1 } = createInMemoryD1();
+    const prepareSpy = vi.spyOn(d1, "prepare");
+    const env = makeEnv(d1);
+    (env.LOOKUP_LIMITER.limit as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ success: false });
+
+    const res = await app.request(
+      "/api/public/lookup",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.77" },
+        body: JSON.stringify({ name: "@nobody" }),
+      },
+      env,
+    );
+
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "Bạn tra cứu quá nhanh, vui lòng đợi 1 phút rồi thử lại" });
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT count(*) AS n FROM settings").get()).toEqual({ n: 0 });
   });
 
   it("POST /api/public/lookup bị chặn 429 ở request thứ 21 trong 1 phút từ cùng IP", async () => {

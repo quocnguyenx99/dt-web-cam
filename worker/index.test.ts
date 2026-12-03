@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import worker, { app, scheduled } from "./index";
+import worker, { app } from "./index";
 import { createSessionToken, SESSION_TTL_MS, verifySessionToken } from "./lib/session";
 
 const mockEnv = {
@@ -41,9 +41,8 @@ describe("worker security headers & session TTL", () => {
     expect(badImg.status).toBe(404);
   });
 
-  it("default export cung cấp cả fetch và scheduled handler", async () => {
+  it("default export chỉ cung cấp fetch handler (đã bỏ cron scheduled)", () => {
     expect(typeof worker.fetch).toBe("function");
-    expect(typeof worker.scheduled).toBe("function");
-    await expect(scheduled({} as ScheduledController, mockEnv, {} as ExecutionContext)).resolves.toBeUndefined();
+    expect("scheduled" in worker).toBe(false);
   });
 });

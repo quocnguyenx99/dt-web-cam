@@ -8,14 +8,37 @@ import { containsText, type DB, findOrderSummaries, openOrderCondition, toCustom
 import { parseId, validate } from "../lib/validate";
 import type { AppEnv } from "../types";
 
+/** Giới hạn mỗi batch ≤ 80 id để tổng bound params (id + 3 status + limit) luôn dưới ngưỡng 100 của D1. */
+const CUSTOMER_ID_CHUNK_SIZE = 80;
+
+function chunkIds(ids: number[], size: number): number[][] {
+  const chunks: number[][] = [];
+  for (let i = 0; i < ids.length; i += size) {
+    chunks.push(ids.slice(i, i + size));
+  }
+  return chunks;
+}
+
 async function withOpenOrders(db: DB, rows: (typeof customers.$inferSelect)[]): Promise<CustomerWithOpenOrders[]> {
   if (!rows.length) return [];
-  const ids = rows.map((r) => r.id);
-  const [open, counts] = await Promise.all([
-    findOrderSummaries(db, and(inArray(orders.customerId, ids), openOrderCondition()), "desc", 500),
-    db.select({ customerId: orders.customerId, n: count() }).from(orders).where(inArray(orders.customerId, ids)).groupBy(orders.customerId),
+  const idChunks = chunkIds(
+    rows.map((r) => r.id),
+    CUSTOMER_ID_CHUNK_SIZE,
+  );
+  const [openChunks, countChunks] = await Promise.all([
+    Promise.all(
+      idChunks.map((chunk) =>
+        findOrderSummaries(db, and(inArray(orders.customerId, chunk), openOrderCondition()), "desc", 500),
+      ),
+    ),
+    Promise.all(
+      idChunks.map((chunk) =>
+        db.select({ customerId: orders.customerId, n: count() }).from(orders).where(inArray(orders.customerId, chunk)).groupBy(orders.customerId),
+      ),
+    ),
   ]);
-  const countMap = new Map(counts.map((r) => [r.customerId, r.n]));
+  const open = openChunks.flat().sort((a, b) => b.createdAt - a.createdAt);
+  const countMap = new Map(countChunks.flat().map((r) => [r.customerId, Number(r.n)]));
   return rows.map((r) => ({
     ...toCustomer(r),
     openOrders: open.filter((o) => o.customerId === r.id),
@@ -63,7 +86,7 @@ export const customerRoutes = new Hono<AppEnv>()
     }
     const row = await db
       .insert(customers)
-      .values({ socialName, nameNormalized, platform: input.platform ?? null, note: input.note })
+      .values({ socialName, nameNormalized, platform: input.platform ?? "threads", note: input.note })
       .returning()
       .get();
     return c.json(toCustomer(row), 201);

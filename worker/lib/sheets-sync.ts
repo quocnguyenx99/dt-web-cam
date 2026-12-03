@@ -1,7 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SheetsExportPayload, SheetsExportResult, SheetsSyncStatus } from "../../shared/types";
 import {
-  campaigns,
   customers,
   orderItems,
   orders,
@@ -388,63 +387,4 @@ export async function exportCampaignToSheets(
   }
 
   return result;
-}
-
-export interface CampaignSyncOutcome {
-  campaignId: number;
-  status: "skipped" | "synced" | "error";
-  result?: SheetsExportResult;
-  error?: string;
-}
-
-export async function syncCampaignIfChanged(
-  db: DB,
-  env: SheetsEnvBindings,
-  campaignId: number,
-  opts?: { now?: number },
-): Promise<CampaignSyncOutcome> {
-  try {
-    const fingerprint = await computeCampaignExportFingerprint(db, campaignId);
-    if (!fingerprint) {
-      return { campaignId, status: "skipped" };
-    }
-
-    const marker = await getSheetsSyncMarker(db, campaignId);
-    if (marker && marker.fingerprint === fingerprint) {
-      return { campaignId, status: "skipped" };
-    }
-
-    const result = await exportCampaignToSheets(db, env, campaignId, {
-      precomputedFingerprint: fingerprint,
-      now: opts?.now,
-    });
-    return { campaignId, status: "synced", result };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`[sheets-sync] Campaign ${campaignId} sync failed:`, message);
-    return { campaignId, status: "error", error: message };
-  }
-}
-
-export async function syncOpenCampaignsToSheets(
-  db: DB,
-  env: SheetsEnvBindings,
-  opts?: { now?: number },
-): Promise<CampaignSyncOutcome[]> {
-  if (!env.APPS_SCRIPT_URL?.trim() || !env.SHEETS_EXPORT_TOKEN?.trim()) {
-    console.warn("[sheets-sync] Skipping cron sync: missing APPS_SCRIPT_URL or SHEETS_EXPORT_TOKEN");
-    return [];
-  }
-
-  const openCampaigns = await db
-    .select({ id: campaigns.id })
-    .from(campaigns)
-    .where(eq(campaigns.isOpen, true))
-    .orderBy(asc(campaigns.id));
-
-  const outcomes: CampaignSyncOutcome[] = [];
-  for (const c of openCampaigns) {
-    outcomes.push(await syncCampaignIfChanged(db, env, c.id, opts));
-  }
-  return outcomes;
 }
