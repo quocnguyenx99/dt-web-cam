@@ -2,16 +2,22 @@ import type { ProductKind } from "./constants";
 import { formatVnd } from "./pricing";
 import type { PublicPurchaseUsage } from "./types";
 
-/** Giới hạn mua hàng tập trung 1 nơi (mỗi tài khoản Threads / mỗi đợt bán). */
+/** Loại sản phẩm bị tính vào hạn mức mua (Box thẻ + Pack thẻ). Merch không bị giới hạn. */
+export const LIMITED_PRODUCT_KINDS: readonly ProductKind[] = ["box", "pack"];
+
+export function isLimitedKind(kind: ProductKind | null | undefined): boolean {
+  return kind != null && LIMITED_PRODUCT_KINDS.includes(kind);
+}
+
+/**
+ * Giới hạn mua hàng tập trung 1 nơi (mỗi tài khoản Threads / mỗi đợt bán).
+ * Rule hiện tại: tổng tiền Box + Pack tối đa 2.600.000đ, không giới hạn số món (maxQuantity = 0).
+ * Giữ 2 khoá normal/withBox để tương thích hợp đồng cũ; hiện cùng 1 mức.
+ */
+const CARD_LIMIT = { maxQuantity: 0, maxValue: 2_600_000 } as const;
 export const PURCHASE_LIMITS = {
-  normal: {
-    maxQuantity: 5,
-    maxValue: 800_000,
-  },
-  withBox: {
-    maxQuantity: 3,
-    maxValue: 1_600_000,
-  },
+  normal: CARD_LIMIT,
+  withBox: CARD_LIMIT,
 } as const;
 
 export interface PurchaseLimitSpec {
@@ -20,9 +26,9 @@ export interface PurchaseLimitSpec {
 }
 
 export interface AccountPurchaseUsage {
-  /** Tổng số lượng món từ các đơn chưa huỷ trong đợt */
+  /** Tổng số lượng món Box/Pack từ các đơn chưa huỷ trong đợt */
   quantity: number;
-  /** Tổng giá trị hàng (unitPrice * quantity, trước khuyến mãi) từ các đơn chưa huỷ trong đợt */
+  /** Tổng giá trị Box/Pack (unitPrice * quantity, trước khuyến mãi) từ các đơn chưa huỷ trong đợt */
   value: number;
   /** Tài khoản đã đặt ít nhất 1 sản phẩm loại 'box' trong đợt chưa */
   hasBox: boolean;
@@ -85,18 +91,19 @@ export function evaluatePurchaseRules(
   incoming: CartPurchaseLine[],
   displayName?: string | null,
 ): PurchaseRuleResult {
-  const incomingQuantity = incoming.reduce((s, l) => s + Math.max(0, l.quantity), 0);
-  const incomingValue = incoming.reduce((s, l) => s + l.unitPrice * Math.max(0, l.quantity), 0);
+  const limited = incoming.filter((l) => isLimitedKind(l.kind));
+  const incomingQuantity = limited.reduce((s, l) => s + Math.max(0, l.quantity), 0);
+  const incomingValue = limited.reduce((s, l) => s + l.unitPrice * Math.max(0, l.quantity), 0);
   const incomingHasBox = incoming.some((l) => l.quantity > 0 && l.kind === "box");
 
   const hasBox = existing.hasBox || incomingHasBox;
   const limits = getLimitsForBoxState(hasBox);
   const totalQuantity = existing.quantity + incomingQuantity;
   const totalValue = existing.value + incomingValue;
-  const exceededQuantity = totalQuantity > limits.maxQuantity;
+  const exceededQuantity = limits.maxQuantity > 0 && totalQuantity > limits.maxQuantity;
   const exceededValue = totalValue > limits.maxValue;
   const ok = !exceededQuantity && !exceededValue;
-  const remainingQuantity = Math.max(0, limits.maxQuantity - existing.quantity);
+  const remainingQuantity = limits.maxQuantity > 0 ? Math.max(0, limits.maxQuantity - existing.quantity) : 0;
   const remainingValue = Math.max(0, limits.maxValue - existing.value);
 
   const message = ok
@@ -150,18 +157,13 @@ function formatViolationMessage(args: {
   incomingQuantity: number;
   incomingValue: number;
 }): string {
-  const { displayName, existing, hasBox, limits, incomingQuantity, incomingValue } = args;
+  const { displayName, existing, limits, incomingValue } = args;
   const cleanName = displayName?.trim();
 
-  if (existing.quantity > 0) {
+  if (existing.quantity > 0 || existing.value > 0) {
     const who = cleanName ? `tài khoản ${cleanName}` : "tài khoản này";
     return `Đơn này chưa đúng rule mua hàng của ${who}. Bạn xem lại Rule mua hàng ở trên giúp shop nhé.`;
   }
 
-  const limitText = `${limits.maxQuantity} món, tổng tiền tối đa ${formatShortLimit(limits.maxValue)}`;
-  const currentText = `(hiện chọn ${incomingQuantity} món, ${formatVnd(incomingValue)})`;
-  if (hasBox) {
-    return `Đơn có Box thẻ chỉ được tối đa ${limitText} ${currentText}.`;
-  }
-  return `Mỗi tài khoản Threads chỉ được mua tối đa ${limitText} ${currentText}.`;
+  return `Mỗi tài khoản Threads chỉ được mua Box thẻ và Pack thẻ tổng tối đa ${formatShortLimit(limits.maxValue)} (hiện chọn ${formatVnd(incomingValue)}).`;
 }

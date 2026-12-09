@@ -44,18 +44,23 @@ async function seedCampaignCustomerProducts(db: ReturnType<typeof createDb>) {
     .values({ campaignId: campaign.id, name: "Box thẻ", kind: "box", price: 1_200_000 })
     .returning()
     .get();
-  return { campaign, customer, cheapMerch, expensiveMerch, box };
+  const pack = await db
+    .insert(products)
+    .values({ campaignId: campaign.id, name: "Pack thẻ", kind: "pack", price: 500_000 })
+    .returning()
+    .get();
+  return { campaign, customer, cheapMerch, expensiveMerch, box, pack };
 }
 
 describe("orderRoutes admin purchase limit check + override", () => {
   it("POST /api/orders trả 409 với thông báo vi phạm khi vượt hạn mức mà không có overrideLimit, và cho tạo 201 khi overrideLimit: true", async () => {
     const { app, db } = setupOrdersApp();
-    const { campaign, customer, cheapMerch } = await seedCampaignCustomerProducts(db);
+    const { campaign, customer, pack } = await seedCampaignCustomerProducts(db);
 
     const payload = {
       campaignId: campaign.id,
       customerId: customer.id,
-      items: [{ productId: cheapMerch.id, quantity: 6 }],
+      items: [{ productId: pack.id, quantity: 6 }],
       fulfillment: "sg_pickup",
       noteInternal: null,
       shippingFee: null,
@@ -71,7 +76,7 @@ describe("orderRoutes admin purchase limit check + override", () => {
     expect(blocked.status).toBe(409);
     const blockedBody = (await blocked.json()) as PurchaseLimitErrorBody;
     expect(blockedBody.code).toBe("PURCHASE_LIMIT_EXCEEDED");
-    expect(blockedBody.error).toContain("tối đa 5 món");
+    expect(blockedBody.error).toContain("tối đa 2,6 triệu");
     expect(blockedBody.ruleViolation.totalQuantity).toBe(6);
 
     const allowed = await app.request("/api/orders", {
@@ -86,29 +91,29 @@ describe("orderRoutes admin purchase limit check + override", () => {
 
   it("POST /api/orders cộng dồn đơn đang hoạt động trước đó của khách trong cùng đợt", async () => {
     const { app, db } = setupOrdersApp();
-    const { campaign, customer, cheapMerch } = await seedCampaignCustomerProducts(db);
+    const { campaign, customer, pack } = await seedCampaignCustomerProducts(db);
 
-    // Đơn 1: 4 món (hợp lệ)
+    // Đơn 1: 4 pack = 2.000.000đ (hợp lệ)
     const first = await app.request("/api/orders", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         campaignId: campaign.id,
         customerId: customer.id,
-        items: [{ productId: cheapMerch.id, quantity: 4 }],
+        items: [{ productId: pack.id, quantity: 4 }],
         fulfillment: "sg_pickup",
       }),
     });
     expect(first.status).toBe(201);
 
-    // Đơn 2: thêm 2 món -> tổng 6 món > 5 -> bị chặn 409 nếu không override
+    // Đơn 2: thêm 2 pack -> tổng 3.000.000đ > 2.600.000đ -> bị chặn 409 nếu không override
     const secondBlocked = await app.request("/api/orders", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         campaignId: campaign.id,
         customerId: customer.id,
-        items: [{ productId: cheapMerch.id, quantity: 2 }],
+        items: [{ productId: pack.id, quantity: 2 }],
         fulfillment: "sg_pickup",
       }),
     });
@@ -121,7 +126,7 @@ describe("orderRoutes admin purchase limit check + override", () => {
 
   it("PUT /api/orders/:id kiểm tra hạn mức (loại trừ chính đơn đang sửa) và cho lưu khi overrideLimit: true", async () => {
     const { app, db } = setupOrdersApp();
-    const { campaign, customer, expensiveMerch } = await seedCampaignCustomerProducts(db);
+    const { campaign, customer, pack } = await seedCampaignCustomerProducts(db);
 
     const createRes = await app.request("/api/orders", {
       method: "POST",
@@ -129,39 +134,39 @@ describe("orderRoutes admin purchase limit check + override", () => {
       body: JSON.stringify({
         campaignId: campaign.id,
         customerId: customer.id,
-        items: [{ productId: expensiveMerch.id, quantity: 1 }],
+        items: [{ productId: pack.id, quantity: 1 }],
         fulfillment: "sg_pickup",
       }),
     });
     expect(createRes.status).toBe(201);
     const created = (await createRes.json()) as { id: number; items: { id: number; productId: number }[] };
 
-    // Sửa lại chính đơn này: 1 món 500k vẫn hợp lệ (không tự cộng dồn chính nó)
+    // Sửa lại chính đơn này: 1 pack 500k vẫn hợp lệ (không tự cộng dồn chính nó)
     const okEdit = await app.request(`/api/orders/${created.id}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         customerId: customer.id,
-        items: [{ itemId: created.items[0].id, productId: expensiveMerch.id, quantity: 1 }],
+        items: [{ itemId: created.items[0].id, productId: pack.id, quantity: 1 }],
         fulfillment: "concert_day3",
       }),
     });
     expect(okEdit.status).toBe(200);
 
-    // Sửa thành 2 món × 500k = 1.000.000đ (> 800k) -> 409 nếu không override
+    // Sửa thành 6 pack × 500k = 3.000.000đ (> 2,6tr) -> 409 nếu không override
     const blockedEdit = await app.request(`/api/orders/${created.id}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         customerId: customer.id,
-        items: [{ itemId: created.items[0].id, productId: expensiveMerch.id, quantity: 2 }],
+        items: [{ itemId: created.items[0].id, productId: pack.id, quantity: 6 }],
         fulfillment: "concert_day3",
       }),
     });
     expect(blockedEdit.status).toBe(409);
     const blockedBody = (await blockedEdit.json()) as PurchaseLimitErrorBody;
     expect(blockedBody.code).toBe("PURCHASE_LIMIT_EXCEEDED");
-    expect(blockedBody.ruleViolation.totalValue).toBe(1_000_000);
+    expect(blockedBody.ruleViolation.totalValue).toBe(3_000_000);
 
     // Gửi kèm overrideLimit: true -> 200
     const overrideEdit = await app.request(`/api/orders/${created.id}`, {
@@ -169,7 +174,7 @@ describe("orderRoutes admin purchase limit check + override", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         customerId: customer.id,
-        items: [{ itemId: created.items[0].id, productId: expensiveMerch.id, quantity: 2 }],
+        items: [{ itemId: created.items[0].id, productId: pack.id, quantity: 6 }],
         fulfillment: "concert_day3",
         overrideLimit: true,
       }),
@@ -179,16 +184,16 @@ describe("orderRoutes admin purchase limit check + override", () => {
 
   it("PATCH /api/orders/:id/state kiểm tra lại hạn mức khi khôi phục đơn đã huỷ và cho khôi phục khi overrideLimit: true", async () => {
     const { app, db } = setupOrdersApp();
-    const { campaign, customer, cheapMerch, box } = await seedCampaignCustomerProducts(db);
+    const { campaign, customer, pack, box } = await seedCampaignCustomerProducts(db);
 
-    // Tạo đơn A (3 món), rồi huỷ
+    // Tạo đơn A (3 pack = 1.500.000đ), rồi huỷ
     const aRes = await app.request("/api/orders", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         campaignId: campaign.id,
         customerId: customer.id,
-        items: [{ productId: cheapMerch.id, quantity: 3 }],
+        items: [{ productId: pack.id, quantity: 3 }],
         fulfillment: "sg_pickup",
       }),
     });
@@ -202,7 +207,7 @@ describe("orderRoutes admin purchase limit check + override", () => {
     });
     expect(cancelA.status).toBe(200);
 
-    // Tạo đơn B có Box thẻ (1 món box = limit với box là 3 món, 1.6tr)
+    // Tạo đơn B có Box thẻ (1.200.000đ)
     const bRes = await app.request("/api/orders", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -215,7 +220,7 @@ describe("orderRoutes admin purchase limit check + override", () => {
     });
     expect(bRes.status).toBe(201);
 
-    // Khôi phục đơn A (3 món + 1 box = 4 món > 3) -> bị chặn 409 nếu không override
+    // Khôi phục đơn A (1.5tr + 1.2tr = 2.7tr > 2.6tr) -> bị chặn 409 nếu không override
     const restoreBlocked = await app.request(`/api/orders/${orderA.id}/state`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -236,6 +241,63 @@ describe("orderRoutes admin purchase limit check + override", () => {
     expect(restoreAllowed.status).toBe(200);
     const restored = (await restoreAllowed.json()) as { cancelledAt: number | null };
     expect(restored.cancelledAt).toBeNull();
+  });
+
+  it("merch không bị tính vào hạn mức Box/Pack", async () => {
+    const { app, db } = setupOrdersApp();
+    const { campaign, customer, expensiveMerch, box } = await seedCampaignCustomerProducts(db);
+    const res = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        campaignId: campaign.id,
+        customerId: customer.id,
+        items: [
+          { productId: expensiveMerch.id, quantity: 10 },
+          { productId: box.id, quantity: 2 },
+        ],
+        fulfillment: "sg_pickup",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const blocked = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        campaignId: campaign.id,
+        customerId: customer.id,
+        items: [{ productId: box.id, quantity: 1 }],
+        fulfillment: "sg_pickup",
+      }),
+    });
+    expect(blocked.status).toBe(409);
+    const body = (await blocked.json()) as PurchaseLimitErrorBody;
+    expect(body.ruleViolation.existingValue).toBe(2_400_000);
+  });
+
+  it("GET /api/orders kèm danh sách món (itemsPreview) cho từng đơn", async () => {
+    const { app, db } = setupOrdersApp();
+    const { campaign, customer, expensiveMerch, box } = await seedCampaignCustomerProducts(db);
+    const created = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        campaignId: campaign.id,
+        customerId: customer.id,
+        items: [
+          { productId: box.id, quantity: 2 },
+          { productId: expensiveMerch.id, quantity: 1 },
+        ],
+        fulfillment: "sg_1212",
+      }),
+    });
+    expect(created.status).toBe(201);
+    const res = await app.request(`/api/orders?campaignId=${campaign.id}`);
+    expect(res.status).toBe(200);
+    const list = (await res.json()) as { itemsPreview: { name: string; quantity: number }[] }[];
+    expect(list).toHaveLength(1);
+    expect(list[0].itemsPreview.map((i) => i.quantity)).toEqual([2, 1]);
+    expect(list[0].itemsPreview[0].name).toBe(box.name);
   });
 });
 

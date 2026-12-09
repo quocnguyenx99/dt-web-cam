@@ -307,8 +307,8 @@ describe("publicRoutes PII scoping (S2) & concurrent limit check (B2)", () => {
       .spyOn(dbLib, "getAccountCampaignUsage")
       // pre-insert check sees 0 prior orders (both concurrent requests pass this)
       .mockResolvedValueOnce({ quantity: 0, value: 0, hasBox: false, orderCount: 0 })
-      // post-insert check for order #102 sees earlier concurrent order #101 (4 items) -> exceeds limit 5
-      .mockResolvedValueOnce({ quantity: 4, value: 400_000, hasBox: false, orderCount: 1 });
+      // post-insert check for order #102 sees earlier concurrent order #101 (2.4tr) -> + 300k vượt 2,6tr
+      .mockResolvedValueOnce({ quantity: 24, value: 2_400_000, hasBox: false, orderCount: 1 });
 
     const app = makePublicTestApp(mockDb);
     const res = await app.request(
@@ -340,12 +340,12 @@ describe("publicRoutes PII scoping (S2) & concurrent limit check (B2)", () => {
       sqlite.exec(`
         INSERT INTO campaigns (id, name, is_open) VALUES (3, 'ATVNCG2026', 1);
         INSERT INTO products (id, campaign_id, name, kind, price, is_active, sold_out)
-        VALUES (10, 3, 'Áo thun', 'merch', 250000, 1, 0);
+        VALUES (10, 3, 'Box thẻ', 'box', 500000, 1, 0);
       `);
       const db = dbLib.createDb(d1);
       const app = makePublicTestApp(db);
 
-      // Mỗi đơn 3 món (750.000đ) -> 1 đơn hợp lệ (<= 5 món, <= 800.000đ), 2 đơn gộp lại là 6 món / 1.500.000đ vượt giới hạn
+      // Mỗi đơn 3 box (1.500.000đ) -> 1 đơn hợp lệ (<= 2,6tr), 2 đơn gộp lại 3.000.000đ vượt giới hạn
       const makeOrderRequest = () =>
         app.request(
           "/api/public/orders",
@@ -379,7 +379,7 @@ describe("publicRoutes PII scoping (S2) & concurrent limit check (B2)", () => {
 
       const customer = sqlite.prepare("SELECT id FROM customers WHERE name_normalized = 'race_user'").get() as { id: number };
       const finalUsage = await dbLib.getAccountCampaignUsage(db, 3, customer.id);
-      expect(finalUsage).toMatchObject({ quantity: 3, value: 750_000, orderCount: 1 });
+      expect(finalUsage).toMatchObject({ quantity: 3, value: 1_500_000, orderCount: 1 });
 
       const cancelEvents = sqlite
         .prepare("SELECT order_id, action FROM order_events WHERE action = 'auto_cancel_limit'")

@@ -56,11 +56,15 @@ export const ORDER_SOURCES = ["admin", "customer"] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 
 /** Các lựa chọn khách được chọn khi tự đặt hàng. */
-export const PUBLIC_FULFILLMENTS = ["concert_day3", "concert_day4", "sg_pickup"] as const;
+/** Nhận tại Sài Gòn theo ngày cụ thể (đợt trả đơn 10–13/12/2026). */
+export const SG_DAY_FULFILLMENTS = ["sg_1012", "sg_1112", "sg_1212", "sg_1312"] as const;
+export type SgDayFulfillment = (typeof SG_DAY_FULFILLMENTS)[number];
+
+export const PUBLIC_FULFILLMENTS = ["concert_day3", "concert_day4", ...SG_DAY_FULFILLMENTS, "sg_pickup"] as const;
 export type PublicFulfillment = (typeof PUBLIC_FULFILLMENTS)[number];
 
 /** Bao gồm cả giá trị cũ (concert, sg_ship) để đơn lịch sử vẫn hợp lệ. */
-export const FULFILLMENTS = ["concert_day3", "concert_day4", "sg_pickup", "concert", "sg_ship"] as const;
+export const FULFILLMENTS = ["concert_day3", "concert_day4", "sg_pickup", "concert", "sg_ship", ...SG_DAY_FULFILLMENTS] as const;
 export type Fulfillment = (typeof FULFILLMENTS)[number];
 
 export const CONCERT_FULFILLMENTS = ["concert", "concert_day3", "concert_day4"] as const;
@@ -71,7 +75,14 @@ export const FULFILLMENT_LABEL: Record<Fulfillment, string> = {
   sg_pickup: "Nhận tại Sài Gòn / ship hàng sau",
   concert: "Nhận tại concert",
   sg_ship: "SG – ship tận nơi",
+  sg_1012: "Nhận tại Sài Gòn 10/12",
+  sg_1112: "Nhận tại Sài Gòn 11/12",
+  sg_1212: "Nhận tại Sài Gòn 12/12",
+  sg_1312: "Nhận tại Sài Gòn 13/12",
 };
+
+/** Mọi đơn nhận tại Sài Gòn (có ngày, chưa chọn ngày, ship). */
+export const SG_FULFILLMENTS = [...SG_DAY_FULFILLMENTS, "sg_pickup", "sg_ship"] as const;
 
 export const STOCK_LOCATIONS = ["warehouse", "concert"] as const;
 export type StockLocation = (typeof STOCK_LOCATIONS)[number];

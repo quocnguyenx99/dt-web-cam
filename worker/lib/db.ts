@@ -164,8 +164,9 @@ export async function getAccountCampaignUsage(
   if (opts.beforeOrderId) conditions.push(lt(orders.id, opts.beforeOrderId));
   const row = await db
     .select({
-      quantity: sql<number>`coalesce(sum(${orderItems.quantity}), 0)`,
-      value: sql<number>`coalesce(sum(${orderItems.unitPrice} * ${orderItems.quantity}), 0)`,
+      // Chỉ Box/Pack bị tính vào hạn mức; merch không cộng dồn.
+      quantity: sql<number>`coalesce(sum(case when ${orderItems.productKind} in ('box','pack') then ${orderItems.quantity} else 0 end), 0)`,
+      value: sql<number>`coalesce(sum(case when ${orderItems.productKind} in ('box','pack') then ${orderItems.unitPrice} * ${orderItems.quantity} else 0 end), 0)`,
       hasBox: sql<number>`coalesce(max(case when ${orderItems.productKind} = 'box' or ${products.kind} = 'box' then 1 else 0 end), 0)`,
       orderCount: sql<number>`count(distinct ${orders.id})`,
     })

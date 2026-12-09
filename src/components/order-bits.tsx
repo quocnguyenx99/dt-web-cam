@@ -41,6 +41,10 @@ const FULFILLMENT_ICON: Record<Fulfillment, typeof TicketIcon> = {
   concert: TicketIcon,
   sg_pickup: StoreIcon,
   sg_ship: TruckIcon,
+  sg_1012: StoreIcon,
+  sg_1112: StoreIcon,
+  sg_1212: StoreIcon,
+  sg_1312: StoreIcon,
 };
 
 export function FulfillmentBadge({ fulfillment }: { fulfillment: Fulfillment }) {

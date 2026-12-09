@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import type { Fulfillment } from "../../shared/constants";
+import { type Fulfillment, SG_FULFILLMENTS } from "../../shared/constants";
 import { settingsSchema } from "../../shared/schemas";
 import type { Stats } from "../../shared/types";
 import { orders } from "../db/schema";
@@ -18,7 +18,7 @@ export function resolveStatsFulfillments(where?: string | null): Fulfillment[] |
     case "concert_day4":
       return ["concert_day4"];
     case "sg":
-      return ["sg_pickup", "sg_ship"];
+      return [...SG_FULFILLMENTS];
     default:
       return null;
   }

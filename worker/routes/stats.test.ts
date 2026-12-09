@@ -17,7 +17,7 @@ describe("resolveStatsFulfillments", () => {
   });
 
   it("gộp sg_pickup và sg_ship cho Sài Gòn", () => {
-    expect(resolveStatsFulfillments("sg")).toEqual(["sg_pickup", "sg_ship"]);
+    expect(resolveStatsFulfillments("sg")).toEqual(["sg_1012", "sg_1112", "sg_1212", "sg_1312", "sg_pickup", "sg_ship"]);
   });
 });
 

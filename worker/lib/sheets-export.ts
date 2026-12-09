@@ -101,6 +101,14 @@ export function formatSheetFulfillmentLabel(fulfillment: Fulfillment): string {
       return "SG – ship";
     case "concert":
       return "Concert";
+    case "sg_1012":
+      return "SG 10/12";
+    case "sg_1112":
+      return "SG 11/12";
+    case "sg_1212":
+      return "SG 12/12";
+    case "sg_1312":
+      return "SG 13/12";
   }
 }
 

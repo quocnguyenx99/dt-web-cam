@@ -73,6 +73,12 @@ export interface OrderItem {
   addedAt: number;
 }
 
+export interface OrderItemPreview {
+  name: string;
+  quantity: number;
+  productKind: ProductKind;
+}
+
 export interface OrderSummary {
   id: number;
   /** Số đơn hiển thị (#27) */
@@ -107,6 +113,8 @@ export interface OrderSummary {
   deliveredAt: number | null;
   paidAt: number | null;
   updatedAt: number;
+  /** Chỉ có ở danh sách đơn admin: tóm tắt món để xem nhanh. */
+  itemsPreview?: OrderItemPreview[];
 }
 
 export interface OrderEvent {

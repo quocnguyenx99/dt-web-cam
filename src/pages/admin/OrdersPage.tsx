@@ -24,8 +24,13 @@ const TABS: { value: OrderTab; label: string }[] = [
 
 const WHERE: { value: OrderWhere | null; label: string }[] = [
   { value: null, label: "Tất cả" },
-  { value: "concert", label: "Nhận tại concert" },
-  { value: "sg", label: "Đơn SG" },
+  { value: "sg_1012", label: "SG 10/12" },
+  { value: "sg_1112", label: "SG 11/12" },
+  { value: "sg_1212", label: "SG 12/12" },
+  { value: "sg_1312", label: "SG 13/12" },
+  { value: "sg_nodate", label: "SG chưa chọn ngày" },
+  { value: "concert_day3", label: "Concert DAY 3" },
+  { value: "concert_day4", label: "Concert DAY 4" },
 ];
 
 export default function OrdersPage() {
@@ -37,9 +42,19 @@ export default function OrdersPage() {
   const unpaid = params.get("unpaid") === "1";
   const packableOnly = params.get("packable") === "1";
   const where = (params.get("where") as OrderWhere | null) ?? undefined;
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
   const [search, setSearch] = useState("");
   const q = useDeferredValue(search.trim());
-  const orders = useOrders({ campaignId: campaign?.id, tab: q ? "all" : tab, unpaid, where, q });
+  const orders = useOrders({
+    campaignId: campaign?.id,
+    tab: q ? "all" : tab,
+    unpaid,
+    where,
+    q,
+    from: from || undefined,
+    to: to || undefined,
+  });
   const stock = useStock(tab === "preparing" ? campaign?.id : undefined);
   const packable = useMemo(() => new Set(stock.data?.packableOrderIds ?? []), [stock.data]);
 
@@ -109,6 +124,33 @@ export default function OrdersPage() {
         </label>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-foreground">
+        <span>Ngày đặt từ</span>
+        <input
+          type="date"
+          value={from}
+          max={to || undefined}
+          onChange={(e) => update({ from: e.target.value || null })}
+          className="rounded-lg border-2 border-border bg-card px-2 py-1 font-semibold"
+          aria-label="Ngày đặt từ"
+        />
+        <span>đến</span>
+        <input
+          type="date"
+          value={to}
+          min={from || undefined}
+          onChange={(e) => update({ to: e.target.value || null })}
+          className="rounded-lg border-2 border-border bg-card px-2 py-1 font-semibold"
+          aria-label="Ngày đặt đến"
+        />
+        {(from || to) && (
+          <button type="button" onClick={() => update({ from: null, to: null })} className="text-primary underline">
+            Xoá lọc ngày
+          </button>
+        )}
+        {!orders.isPending && <span className="ml-auto text-muted-foreground">{list.length} đơn</span>}
+      </div>
+
       {tab === "preparing" && !q && (
         <label className="flex w-fit items-center gap-2 rounded-full border border-success/40 bg-mint px-3 py-1.5 text-xs font-bold text-success">
           <input type="checkbox" className="size-4 accent-[var(--success)]" checked={packableOnly} onChange={(e) => update({ packable: e.target.checked ? "1" : null })} />
@@ -159,7 +201,19 @@ function OrderCard({ order, packable }: { order: OrderSummary; packable: boolean
         <p className="text-xs font-medium text-muted-foreground">
           {order.source === "customer" ? "Khách tự đặt " : "Tạo "}
           {formatAgo(order.createdAt)}
+          {" · "}
+          {new Date(order.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}
         </p>
+        {order.itemsPreview && order.itemsPreview.length > 0 && (
+          <ul className="flex flex-col gap-1.5 rounded-xl bg-muted/50 px-3 py-2 text-sm font-semibold text-foreground">
+            {order.itemsPreview.map((it, idx) => (
+              <li key={idx} className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate">{it.name}</span>
+                <span className="shrink-0 rounded-lg bg-primary px-2 py-0.5 font-display text-lg font-extrabold leading-tight tabular-nums text-primary-foreground">×{it.quantity}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex flex-wrap gap-1.5">
           <StatusBadge order={order} />
           <PaymentBadge order={order} />

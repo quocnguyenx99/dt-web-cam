@@ -171,6 +171,10 @@ export function fulfillmentExcelStyle(f: Fulfillment): ExcelColorPair {
       return { bg: toArgb("#fce7f3"), fg: toArgb("#9d174d") };
     case "sg_pickup":
     case "sg_ship":
+    case "sg_1012":
+    case "sg_1112":
+    case "sg_1212":
+    case "sg_1312":
       return { bg: toArgb("#fef3c7"), fg: toArgb("#92400e") };
     default:
       return { bg: toArgb("#ede9fe"), fg: toArgb("#5b21b6") };

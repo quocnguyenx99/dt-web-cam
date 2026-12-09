@@ -3,7 +3,7 @@ import { AlertTriangleIcon, ArrowLeftIcon, Loader2Icon, MinusIcon, PlusIcon, Sea
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { PUBLIC_FULFILLMENTS, type PublicFulfillment, type ProductKind } from "@shared/constants";
+import { PUBLIC_FULFILLMENTS, SG_FULFILLMENTS, type PublicFulfillment, type ProductKind } from "@shared/constants";
 import {
   getAvailablePublicFulfillments,
   getExpiredFulfillmentMessage,
@@ -155,6 +155,10 @@ const PUBLIC_FULFILLMENT_ICON: Record<PublicFulfillment, typeof TicketIcon> = {
   concert_day3: TicketIcon,
   concert_day4: TicketIcon,
   sg_pickup: StoreIcon,
+  sg_1012: StoreIcon,
+  sg_1112: StoreIcon,
+  sg_1212: StoreIcon,
+  sg_1312: StoreIcon,
 };
 
 /** Giỏ hàng giữ trong phiên, quay lại trang không bị mất. */
@@ -651,7 +655,9 @@ function InfoStep({
       if (initialDraft.fulfillment === null) return null;
       if (isPublicFulfillmentValue(initialDraft.fulfillment)) return initialDraft.fulfillment;
     }
-    return getAvailablePublicFulfillments(Date.now())[0]?.value ?? "sg_pickup";
+    // Không chọn sẵn ngày nhận: khách phải tự bấm ngày để tránh đặt nhầm ngày.
+    const available = getAvailablePublicFulfillments(Date.now());
+    return available.length === 1 ? available[0].value : null;
   });
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
   const [note, setNote] = useState(() => (typeof initialDraft?.note === "string" ? initialDraft.note : ""));
@@ -722,7 +728,7 @@ function InfoStep({
     const nextErrors: Record<string, string> = {};
     if (!normalizeName(socialName)) nextErrors.socialName = "Nhập tên Threads để shop nhận ra bạn";
     if (!fulfillment) {
-      nextErrors.fulfillment = "Vui lòng chọn cách nhận hàng";
+      nextErrors.fulfillment = "Vui lòng chọn ngày nhận hàng";
     } else if (!isFulfillmentAvailable(fulfillment, submitNow)) {
       const msg = getExpiredFulfillmentMessage(fulfillment);
       setFulfillment(null);
@@ -850,41 +856,102 @@ function InfoStep({
             <span>{expiredNotice}</span>
           </div>
         )}
-        {PUBLIC_FULFILLMENT_OPTIONS.map((opt) => {
-          const available = isFulfillmentAvailable(opt.value, nowMs);
-          if (!available) return null;
-          const Icon = PUBLIC_FULFILLMENT_ICON[opt.value];
-          const active = fulfillment === opt.value;
+        {(() => {
+          const clearFulfillmentError = () => {
+            setExpiredNotice(null);
+            setErrors((prev) => {
+              const next = { ...prev };
+              delete next.fulfillment;
+              return next;
+            });
+          };
+          const availableOptions = PUBLIC_FULFILLMENT_OPTIONS.filter((opt) => isFulfillmentAvailable(opt.value, nowMs));
+          const isSg = (v: PublicFulfillment | null) => !!v && (SG_FULFILLMENTS as readonly string[]).includes(v);
+          const sgOptions = availableOptions.filter((opt) => isSg(opt.value));
+          const otherOptions = availableOptions.filter((opt) => !isSg(opt.value));
+          const sgActive = isSg(fulfillment) || (fulfillment === null && otherOptions.length === 0);
+          const selectedSg = sgOptions.find((opt) => opt.value === fulfillment);
+          const chipLabel = (value: PublicFulfillment, label: string) =>
+            value === "sg_pickup" ? "Chưa chốt ngày / ship sau" : label.replace("Nhận tại Sài Gòn ", "Ngày ");
+
           return (
-            <button
-              key={opt.value}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              onClick={() => {
-                setFulfillment(opt.value);
-                setExpiredNotice(null);
-                setErrors((prev) => {
-                  const next = { ...prev };
-                  delete next.fulfillment;
-                  return next;
-                });
-              }}
-              className={cn(
-                "flex min-h-14 items-center gap-3 rounded-[20px] border-2 p-4 text-left transition-colors",
-                active ? "border-[var(--action-strong)] bg-pink/60" : "border-border bg-card hover:bg-muted/30",
+            <>
+              {otherOptions.map((opt) => {
+                const Icon = PUBLIC_FULFILLMENT_ICON[opt.value];
+                const active = fulfillment === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => {
+                      setFulfillment(opt.value);
+                      clearFulfillmentError();
+                    }}
+                    className={cn(
+                      "flex min-h-14 items-center gap-3 rounded-[20px] border-2 p-4 text-left transition-colors",
+                      active ? "border-[var(--action-strong)] bg-pink/60" : "border-border bg-card hover:bg-muted/30",
+                    )}
+                  >
+                    <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", active ? "bg-[var(--action-strong)] text-white" : "bg-muted text-plum")}>
+                      <Icon className="size-5" />
+                    </span>
+                    <span>
+                      <span className="block font-bold text-foreground">{opt.label}</span>
+                      <span className="block text-sm font-medium text-[var(--reading-muted)]">{opt.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
+              {sgOptions.length > 0 && (
+                <div
+                  className={cn(
+                    "flex flex-col gap-3 rounded-[20px] border-2 p-4 transition-colors",
+                    sgActive ? "border-[var(--action-strong)] bg-pink/60" : "border-border bg-card",
+                  )}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", sgActive ? "bg-[var(--action-strong)] text-white" : "bg-muted text-plum")}>
+                      <StoreIcon className="size-5" />
+                    </span>
+                    <span>
+                      <span className="block font-bold text-foreground">Nhận tại Sài Gòn / ship hàng</span>
+                      <span className="block text-sm font-medium text-[var(--reading-muted)]">
+                        {selectedSg ? selectedSg.hint : "Chọn ngày bạn muốn nhận hàng"}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {sgOptions.map((opt) => {
+                      const active = fulfillment === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setFulfillment(opt.value);
+                            clearFulfillmentError();
+                          }}
+                          className={cn(
+                            "min-h-10 rounded-full border-2 px-4 text-sm font-bold transition-colors",
+                            active
+                              ? "border-[var(--action-strong)] bg-[var(--action-strong)] text-white"
+                              : "border-border bg-card text-foreground hover:bg-muted/40",
+                          )}
+                        >
+                          {chipLabel(opt.value, opt.label)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
-            >
-              <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", active ? "bg-[var(--action-strong)] text-white" : "bg-muted text-plum")}>
-                <Icon className="size-5" />
-              </span>
-              <span>
-                <span className="block font-bold text-foreground">{opt.label}</span>
-                <span className="block text-sm font-medium text-[var(--reading-muted)]">{opt.hint}</span>
-              </span>
-            </button>
+            </>
           );
-        })}
+        })()}
         {errors.fulfillment && (
           <p className="text-sm font-medium text-destructive" role="alert">
             {errors.fulfillment}

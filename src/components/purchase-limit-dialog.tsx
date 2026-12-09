@@ -13,15 +13,15 @@ export function extractPurchaseLimitViolation(err: unknown): PurchaseRuleViolati
   return {
     message: err.message,
     hasBox: false,
-    limits: { maxQuantity: 5, maxValue: 800_000 },
+    limits: { maxQuantity: 0, maxValue: 0 },
     existingQuantity: 0,
     existingValue: 0,
     incomingQuantity: 0,
     incomingValue: 0,
     totalQuantity: 0,
     totalValue: 0,
-    exceededQuantity: true,
-    exceededValue: false,
+    exceededQuantity: false,
+    exceededValue: true,
   };
 }
 
@@ -49,9 +49,9 @@ export function PurchaseLimitDialog({ violation, onClose, onConfirmOverride, pen
         {violation && (
           <div className="flex flex-col gap-2 rounded-xl border border-warning/60 bg-warning/15 p-3 text-sm text-foreground">
             <p className="font-bold">{violation.message}</p>
-            {violation.limits.maxQuantity > 0 && (
+            {violation.limits.maxValue > 0 && (
               <dl className="flex flex-col gap-1 border-t border-warning/30 pt-2 text-xs font-medium text-foreground/90">
-                {violation.existingQuantity > 0 && (
+                {(violation.existingQuantity > 0 || violation.existingValue > 0) && (
                   <div className="flex justify-between gap-2">
                     <dt>Đã đặt các đơn khác:</dt>
                     <dd className="font-bold tabular-nums">
@@ -68,7 +68,10 @@ export function PurchaseLimitDialog({ violation, onClose, onConfirmOverride, pen
                 <div className="flex justify-between gap-2 font-extrabold text-destructive">
                   <dt>Tổng cộng / Giới hạn:</dt>
                   <dd className="tabular-nums">
-                    {violation.totalQuantity}/{violation.limits.maxQuantity} món · {formatVnd(violation.totalValue)}/
+                    {violation.limits.maxQuantity > 0
+                      ? `${violation.totalQuantity}/${violation.limits.maxQuantity} món · `
+                      : `${violation.totalQuantity} món · `}
+                    {formatVnd(violation.totalValue)}/
                     {formatVnd(violation.limits.maxValue)}
                   </dd>
                 </div>

@@ -1,12 +1,20 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { type Context, Hono } from "hono";
-import { CONCERT_FULFILLMENTS, FULFILLMENT_LABEL, ORDER_STATUSES, type OrderStatus } from "../../shared/constants";
+import {
+  CONCERT_FULFILLMENTS,
+  FULFILLMENT_LABEL,
+  ORDER_STATUSES,
+  type OrderStatus,
+  SG_DAY_FULFILLMENTS,
+  SG_FULFILLMENTS,
+} from "../../shared/constants";
+import { getExpirationCutoffMs, vnDayStartMs } from "../../shared/fulfillment";
 import { normalizeName } from "../../shared/normalize";
 import { calcTotals } from "../../shared/pricing";
 import { evaluatePurchaseRules, type PurchaseRuleResult } from "../../shared/purchase-rules";
 import { createOrderSchema, orderStateSchema, splitOrderSchema, updateOrderSchema } from "../../shared/schemas";
-import type { PurchaseLimitErrorBody, UpdateOrderResult } from "../../shared/types";
+import type { OrderItemPreview, PurchaseLimitErrorBody, UpdateOrderResult } from "../../shared/types";
 import { customers, orderEvents, orderItems, orders, products } from "../db/schema";
 import {
   containsText,
@@ -116,7 +124,17 @@ export const orderRoutes = new Hono<AppEnv>()
     if (c.req.query("unpaid") === "1") conditions.push(eq(orders.paymentStatus, "unpaid"));
     const where = c.req.query("where");
     if (where === "concert") conditions.push(inArray(orders.fulfillment, [...CONCERT_FULFILLMENTS]));
-    if (where === "sg") conditions.push(inArray(orders.fulfillment, ["sg_pickup", "sg_ship"]));
+    if (where === "sg") conditions.push(inArray(orders.fulfillment, [...SG_FULFILLMENTS]));
+    if (where === "concert_day3" || where === "concert_day4") conditions.push(eq(orders.fulfillment, where));
+    if ((SG_DAY_FULFILLMENTS as readonly string[]).includes(where ?? "")) {
+      conditions.push(eq(orders.fulfillment, where as (typeof SG_DAY_FULFILLMENTS)[number]));
+    }
+    if (where === "sg_nodate") conditions.push(inArray(orders.fulfillment, ["sg_pickup", "sg_ship"]));
+    // Lọc theo ngày đặt (YYYY-MM-DD, giờ Việt Nam, gồm cả 2 đầu)
+    const from = vnDayStartMs(c.req.query("from") ?? "");
+    if (from !== null) conditions.push(gte(orders.createdAt, from));
+    const to = c.req.query("to") ?? "";
+    if (vnDayStartMs(to) !== null) conditions.push(lt(orders.createdAt, getExpirationCutoffMs(to)));
     const q = normalizeName(c.req.query("q") ?? "").replace(/^#/, "");
     if (q) {
       const code = /^\d+$/.test(q) ? Number(q) : null;
@@ -127,7 +145,24 @@ export const orderRoutes = new Hono<AppEnv>()
 
     // Đơn đang chờ xử lý: cũ nhất lên đầu (xử lý theo thứ tự). Còn lại: mới nhất lên đầu.
     const direction = tab === "pending" || tab === "preparing" || tab === "ready" ? "asc" : "desc";
-    return c.json(await findOrderSummaries(c.var.db, and(...conditions), direction, 500));
+    const list = await findOrderSummaries(c.var.db, and(...conditions), direction, 500);
+    // Kèm danh sách món để admin xem nhanh ngoài danh sách, khỏi bấm vào từng đơn.
+    const itemsByOrder = new Map<number, OrderItemPreview[]>();
+    const ids = list.map((o) => o.id);
+    for (let i = 0; i < ids.length; i += 90) {
+      const chunk = ids.slice(i, i + 90);
+      const rows = await c.var.db
+        .select({ orderId: orderItems.orderId, name: orderItems.name, quantity: orderItems.quantity, productKind: orderItems.productKind })
+        .from(orderItems)
+        .where(inArray(orderItems.orderId, chunk))
+        .orderBy(asc(orderItems.id));
+      for (const r of rows) {
+        const arr = itemsByOrder.get(r.orderId) ?? [];
+        arr.push({ name: r.name, quantity: r.quantity, productKind: r.productKind });
+        itemsByOrder.set(r.orderId, arr);
+      }
+    }
+    return c.json(list.map((o) => ({ ...o, itemsPreview: itemsByOrder.get(o.id) ?? [] })));
   })
   .get("/counts", async (c) => {
     const db = c.var.db;

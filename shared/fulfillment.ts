@@ -30,9 +30,37 @@ export const PUBLIC_FULFILLMENT_OPTIONS: readonly PublicFulfillmentConfig[] = [
     stockLocation: locationOf("concert_day4"),
   },
   {
+    value: "sg_1012",
+    label: FULFILLMENT_LABEL.sg_1012,
+    hint: "Trả đơn từ 15h ngày 10/12/2026 tại Sài Gòn",
+    expiresAfterVnDate: "2026-12-10",
+    stockLocation: locationOf("sg_1012"),
+  },
+  {
+    value: "sg_1112",
+    label: FULFILLMENT_LABEL.sg_1112,
+    hint: "Trả đơn từ 15h ngày 11/12/2026 tại Sài Gòn",
+    expiresAfterVnDate: "2026-12-11",
+    stockLocation: locationOf("sg_1112"),
+  },
+  {
+    value: "sg_1212",
+    label: FULFILLMENT_LABEL.sg_1212,
+    hint: "Trả đơn từ 15h ngày 12/12/2026 tại Sài Gòn",
+    expiresAfterVnDate: "2026-12-12",
+    stockLocation: locationOf("sg_1212"),
+  },
+  {
+    value: "sg_1312",
+    label: FULFILLMENT_LABEL.sg_1312,
+    hint: "Trả đơn từ 15h ngày 13/12/2026 tại Sài Gòn",
+    expiresAfterVnDate: "2026-12-13",
+    stockLocation: locationOf("sg_1312"),
+  },
+  {
     value: "sg_pickup",
     label: FULFILLMENT_LABEL.sg_pickup,
-    hint: "Shop về Sài Gòn rồi hẹn bạn nhận hoặc ship hàng cho bạn",
+    hint: "Chưa chốt ngày, shop nhắn hẹn bạn nhận hoặc ship hàng sau",
     expiresAfterVnDate: null,
     stockLocation: locationOf("sg_pickup"),
   },
@@ -41,6 +69,15 @@ export const PUBLIC_FULFILLMENT_OPTIONS: readonly PublicFulfillmentConfig[] = [
 const OPTION_MAP = new Map<PublicFulfillment, PublicFulfillmentConfig>(
   PUBLIC_FULFILLMENT_OPTIONS.map((o) => [o.value, o]),
 );
+
+/** Mốc 00:00 giờ Việt Nam của ngày YYYY-MM-DD (ms). null nếu chuỗi không hợp lệ. */
+export function vnDayStartMs(vnDate: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(vnDate);
+  if (!m) return null;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const ms = Date.UTC(year, month - 1, day, 0, 0, 0, 0) - VN_UTC_OFFSET_MS;
+  return Number.isFinite(ms) ? ms : null;
+}
 
 /** Mốc thời gian bắt đầu ngày hôm sau theo giờ Việt Nam (00:00:00.000+07:00), là ngưỡng hết hạn chính xác. */
 export function getExpirationCutoffMs(vnDate: string): number {

@@ -176,15 +176,35 @@ export function useDeleteCustomer() {
 // ---------- Orders ----------
 export type OrderTab = "pending" | "preparing" | "ready" | "delivered" | "cancelled" | "all";
 export type OrderCounts = Record<"pending" | "preparing" | "ready" | "delivered" | "cancelled" | "unpaid", number>;
-export type OrderWhere = "concert" | "sg";
+export type OrderWhere =
+  | "concert"
+  | "concert_day3"
+  | "concert_day4"
+  | "sg"
+  | "sg_1012"
+  | "sg_1112"
+  | "sg_1212"
+  | "sg_1312"
+  | "sg_nodate";
 
-export function useOrders(params: { campaignId?: number; tab: OrderTab; unpaid?: boolean; where?: OrderWhere; q?: string; customerId?: number }) {
+export function useOrders(params: {
+  campaignId?: number;
+  tab: OrderTab;
+  unpaid?: boolean;
+  where?: OrderWhere;
+  q?: string;
+  customerId?: number;
+  from?: string;
+  to?: string;
+}) {
   const search = new URLSearchParams({ tab: params.tab });
   if (params.campaignId) search.set("campaignId", String(params.campaignId));
   if (params.where) search.set("where", params.where);
   if (params.unpaid) search.set("unpaid", "1");
   if (params.q) search.set("q", params.q);
   if (params.customerId) search.set("customerId", String(params.customerId));
+  if (params.from) search.set("from", params.from);
+  if (params.to) search.set("to", params.to);
   return useQuery({
     queryKey: ["orders", "list", params],
     queryFn: () => api<OrderSummary[]>(`/api/orders?${search}`),

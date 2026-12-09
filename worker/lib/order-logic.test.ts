@@ -134,8 +134,8 @@ describe("enforcePostInsertPurchaseLimit", () => {
   it("auto-cancels and throws 409 when a concurrent order pushed usage over normal limit", async () => {
     const cancelOrder = vi.fn(async () => {});
     const err = await enforcePostInsertPurchaseLimit({
-      usageExcludingCurrent: { quantity: 4, value: 480_000, hasBox: false, orderCount: 1 },
-      incomingItems: [{ quantity: 2, unitPrice: 120_000, kind: "pack" }],
+      usageExcludingCurrent: { quantity: 18, value: 2_430_000, hasBox: false, orderCount: 1 },
+      incomingItems: [{ quantity: 2, unitPrice: 135_000, kind: "pack" }],
       socialName: "@fan",
       cancelOrder,
     }).catch((e) => e);
@@ -147,11 +147,11 @@ describe("enforcePostInsertPurchaseLimit", () => {
     expect(cancelOrder).toHaveBeenCalledWith(err.message);
   });
 
-  it("auto-cancels and throws 409 when a concurrent box order tightened the limit to 3 items", async () => {
+  it("auto-cancels and throws 409 when a concurrent box order pushed Box/Pack value over 2.6M", async () => {
     const cancelOrder = vi.fn(async () => {});
     const err = await enforcePostInsertPurchaseLimit({
-      usageExcludingCurrent: { quantity: 1, value: 1_200_000, hasBox: true, orderCount: 1 },
-      incomingItems: [{ quantity: 3, unitPrice: 100_000, kind: "merch" }],
+      usageExcludingCurrent: { quantity: 2, value: 2_560_000, hasBox: true, orderCount: 1 },
+      incomingItems: [{ quantity: 1, unitPrice: 135_000, kind: "pack" }],
       socialName: "@fan",
       cancelOrder,
     }).catch((e) => e);
