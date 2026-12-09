@@ -191,7 +191,7 @@ function OrderCard({ order, packable }: { order: OrderSummary; packable: boolean
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-baseline gap-2">
             <span className="font-display text-xl font-extrabold text-primary">#{order.code}</span>
-            <span className="truncate text-base font-bold text-foreground">{order.socialName}</span>
+            <span className="break-words text-base font-bold text-foreground">{order.socialName}</span>
           </div>
           <div className="shrink-0 text-right">
             <p className="font-display text-lg font-extrabold text-foreground tabular-nums">{formatVnd(order.total)}</p>
@@ -207,8 +207,8 @@ function OrderCard({ order, packable }: { order: OrderSummary; packable: boolean
         {order.itemsPreview && order.itemsPreview.length > 0 && (
           <ul className="flex flex-col gap-1.5 rounded-xl bg-muted/50 px-3 py-2 text-sm font-semibold text-foreground">
             {order.itemsPreview.map((it, idx) => (
-              <li key={idx} className="flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate">{it.name}</span>
+              <li key={idx} className="flex items-start justify-between gap-3">
+                <span className="min-w-0 break-words">{it.name}</span>
                 <span className="shrink-0 rounded-lg bg-primary px-2 py-0.5 font-display text-lg font-extrabold leading-tight tabular-nums text-primary-foreground">×{it.quantity}</span>
               </li>
             ))}
@@ -224,8 +224,8 @@ function OrderCard({ order, packable }: { order: OrderSummary; packable: boolean
             </Badge>
           )}
         </div>
-        {order.customerNote && <p className="line-clamp-2 rounded-xl bg-butter/70 px-3 py-1.5 text-xs font-medium text-foreground">Khách ghi: {order.customerNote}</p>}
-        {order.noteInternal && <p className="line-clamp-2 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">Ghi chú: {order.noteInternal}</p>}
+        {order.customerNote && <p className="break-words whitespace-pre-line rounded-xl bg-butter/70 px-3 py-1.5 text-xs font-medium text-foreground">Khách ghi: {order.customerNote}</p>}
+        {order.noteInternal && <p className="break-words whitespace-pre-line rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">Ghi chú: {order.noteInternal}</p>}
       </Link>
       <OrderQuickActions order={order} />
     </Card>

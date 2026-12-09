@@ -233,10 +233,10 @@ export default function StockPage() {
                         {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-extrabold text-[#111111]">
+                        <p className="break-words text-sm font-extrabold text-[#111111]">
                           Lần {batch.batchNumber} · {formatDate(batch.createdAt)} · {batch.itemCount} món · {batch.totalQuantity} SL
                         </p>
-                        {batch.note && <p className="truncate text-xs font-medium text-muted-foreground">{batch.note}</p>}
+                        {batch.note && <p className="break-words text-xs font-medium text-muted-foreground">{batch.note}</p>}
                       </div>
                     </button>
                     <div className="flex shrink-0 items-center gap-1">
@@ -411,7 +411,7 @@ function VariantStockRow({ row, showVariantLabel }: { row: StockRow; showVariant
   return (
     <div className="flex items-center justify-between gap-2 px-3 py-2.5">
       <div className="min-w-0 flex-1">
-        {showVariantLabel && <p className="truncate text-xs font-bold text-[#111111]">{variantText}</p>}
+        {showVariantLabel && <p className="break-words text-xs font-bold text-[#111111]">{variantText}</p>}
         <div className={cn("flex flex-wrap items-center gap-1.5", showVariantLabel && "mt-1")}>
           {isMissing ? (
             <span className="inline-flex rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-[#b91c1c]">

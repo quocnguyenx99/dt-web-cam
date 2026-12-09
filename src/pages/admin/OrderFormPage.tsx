@@ -247,7 +247,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
               <UserIcon className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-bold text-foreground">{customer.socialName}</p>
+              <p className="break-words font-bold text-foreground">{customer.socialName}</p>
               <p className="text-xs font-medium text-muted-foreground">
                 {customer.platform ? `${PLATFORM_LABEL[customer.platform]}` : ""}
                 {existingUsage.orderCount > 0 && (
@@ -297,7 +297,7 @@ function OrderEditor({ existing }: { existing?: OrderDetail }) {
                   <div key={l.key} className="flex items-center gap-3 p-3">
                     <ProductImage imageKey={l.imageKey} name={l.name} className="size-12 shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-foreground">{l.name}</p>
+                      <p className="break-words text-sm font-bold text-foreground">{l.name}</p>
                       <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
                         {formatVnd(l.unitPrice)}
                         {existing && !l.itemId && <Badge variant="new">Mới thêm</Badge>}

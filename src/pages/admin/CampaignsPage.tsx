@@ -139,7 +139,7 @@ export default function CampaignsPage() {
                   <MapPinIcon className="mt-0.5 size-4 shrink-0 text-primary" />
                   {c.pickupNote || link || photoCount > 0 ? (
                     <div className="min-w-0">
-                      {c.pickupNote && <p className="line-clamp-2 font-medium text-foreground">{c.pickupNote}</p>}
+                      {c.pickupNote && <p className="break-words whitespace-pre-line font-medium text-foreground">{c.pickupNote}</p>}
                       {c.pickupTimeNote && <p className="text-xs font-medium text-muted-foreground">{c.pickupTimeNote}</p>}
                       {photoCount > 0 && <p className="text-xs font-medium text-muted-foreground">{photoCount} ảnh điểm nhận</p>}
                       {link ? (

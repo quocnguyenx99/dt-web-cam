@@ -39,7 +39,7 @@ export default function ProductsPage() {
       <div className="flex items-center justify-between">
         <div className="min-w-0">
           <h1 className="text-xl font-extrabold text-foreground">Sản phẩm ({data?.length ?? 0})</h1>
-          <p className="truncate text-sm font-semibold text-muted-foreground">{campaign?.name}</p>
+          <p className="break-words text-sm font-semibold text-muted-foreground">{campaign?.name}</p>
         </div>
         <Button onClick={() => openForm(null)}>
           <PlusIcon /> Thêm
@@ -71,8 +71,8 @@ export default function ProductsPage() {
                 >
                   <ProductImage imageKey={p.imageKey} name={p.name} className="aspect-square w-full rounded-none" />
                   <div className="flex flex-1 flex-col gap-0.5 p-1.5">
-                    <p className="line-clamp-2 text-xs leading-tight font-bold text-foreground">{p.name}</p>
-                    {p.variant && <p className="truncate text-[11px] font-medium text-muted-foreground">{p.variant}</p>}
+                    <p className="break-words whitespace-pre-line text-xs leading-tight font-bold text-foreground">{p.name}</p>
+                    {p.variant && <p className="break-words text-[11px] font-medium text-muted-foreground">{p.variant}</p>}
                     <p className="mt-auto text-xs font-extrabold text-primary tabular-nums">{formatVnd(p.price)}</p>
                     <div className="flex flex-wrap gap-1">
                       {p.kind !== "merch" && <Badge variant="place">{PRODUCT_KIND_LABEL[p.kind]}</Badge>}

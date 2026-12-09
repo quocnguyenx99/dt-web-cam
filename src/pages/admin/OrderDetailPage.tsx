@@ -78,7 +78,7 @@ export default function OrderDetailPage() {
             <UserIcon className="size-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-base font-bold text-foreground">{order.socialName}</p>
+            <p className="break-words text-base font-bold text-foreground">{order.socialName}</p>
             <p className="text-xs font-medium text-muted-foreground">
               {order.customer.platform ? `${PLATFORM_LABEL[order.customer.platform]}, ` : ""}
               {order.source === "customer" ? "khách tự đặt" : "tạo"} {formatTime(order.createdAt)}
@@ -109,7 +109,7 @@ export default function OrderDetailPage() {
           <div key={item.id} className="flex items-center gap-3 p-3">
             <ProductImage imageKey={item.imageKey} name={item.name} className="size-14 shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-foreground">{item.name}</p>
+              <p className="break-words text-sm font-bold text-foreground">{item.name}</p>
               <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 {formatVnd(item.unitPrice)} × {item.quantity}
                 {item.addedAt - order.createdAt > ADDED_LATER_THRESHOLD_MS && <Badge variant="new">Mới thêm {formatTime(item.addedAt)}</Badge>}

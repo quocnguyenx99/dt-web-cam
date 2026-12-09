@@ -40,8 +40,8 @@ export default function CustomersPage() {
                 <UserIcon className="size-4" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-bold text-foreground">{c.socialName}</p>
-                <p className="truncate text-xs font-medium text-muted-foreground">
+                <p className="break-words font-bold text-foreground">{c.socialName}</p>
+                <p className="break-words text-xs font-medium text-muted-foreground">
                   {c.platform ? `${PLATFORM_LABEL[c.platform]} · ` : ""}
                   {c.orderCount} đơn{c.note ? ` · ${c.note}` : ""}
                 </p>

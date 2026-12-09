@@ -54,7 +54,7 @@ export default function CustomerDetailPage() {
         <Button variant="ghost" size="icon-sm" onClick={() => navigate(-1)} aria-label="Quay lại">
           <ArrowLeftIcon />
         </Button>
-        <h1 className="flex-1 truncate text-xl font-extrabold text-foreground">{customer.socialName}</h1>
+        <h1 className="flex-1 break-words text-xl font-extrabold text-foreground">{customer.socialName}</h1>
         <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
           <PencilIcon /> Sửa
         </Button>
