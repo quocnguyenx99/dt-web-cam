@@ -194,8 +194,8 @@ export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Prop
               <label className="flex cursor-pointer items-start gap-2.5">
                 <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" {...form.register("isActive")} />
                 <span className="flex flex-col gap-0.5">
-                  <span className="text-sm font-bold text-foreground">Đang mở bán (hiển thị)</span>
-                  <span className="text-xs text-muted-foreground">Bỏ tick: ẩn khỏi trang đặt hàng của khách và form tạo đơn của shop.</span>
+                  <span className="text-sm font-bold text-foreground">Hiển thị trên web</span>
+                  <span className="text-xs text-muted-foreground">Bỏ tick: ẩn khỏi trang đặt hàng của khách; admin vẫn chọn tạo đơn được.</span>
                 </span>
               </label>
               <label className="flex cursor-pointer items-start gap-2.5">
@@ -228,9 +228,9 @@ export function ProductFormDialog({ open, onOpenChange, product, onSaved }: Prop
                     size="sm"
                     variant="outline"
                     disabled={save.isPending || uploading}
-                    onClick={() => applyQuickStatus({ isActive: false }, "Đã ẩn sản phẩm khỏi danh sách bán")}
+                    onClick={() => applyQuickStatus({ isActive: false }, "Đã ẩn sản phẩm trên web")}
                   >
-                    Ẩn món
+                    Ẩn trên web
                   </Button>
                 </div>
               </div>

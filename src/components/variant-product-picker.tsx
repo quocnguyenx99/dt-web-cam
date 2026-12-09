@@ -86,8 +86,16 @@ export function VariantProductPicker<T extends PickableProduct>({
     }
 
     const result: ProductGroup<T>[] = [...map.entries()]
-      .map(([name, variants]) => ({ name, variants }))
-      .sort((a, b) => (KIND_RANK[a.variants[0].kind] ?? 2) - (KIND_RANK[b.variants[0].kind] ?? 2));
+      .map(([name, variants]) => {
+        const sortedVariants = [...variants].sort((a, b) => Number(a.isActive === false) - Number(b.isActive === false));
+        return { name, variants: sortedVariants };
+      })
+      .sort((a, b) => {
+        const aHidden = a.variants.every((v) => v.isActive === false) ? 1 : 0;
+        const bHidden = b.variants.every((v) => v.isActive === false) ? 1 : 0;
+        if (aHidden !== bHidden) return aHidden - bHidden;
+        return (KIND_RANK[a.variants[0].kind] ?? 2) - (KIND_RANK[b.variants[0].kind] ?? 2);
+      });
     return result;
   }, [products, collection, search]);
 
@@ -203,6 +211,11 @@ function VariantGroupCard<T extends PickableProduct>({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <h3 className="font-sans text-sm leading-snug font-bold text-[#111111]">{name}</h3>
+              {selected.isActive === false && (
+                <Badge variant="cancelled" className="px-1.5 py-0 text-[10px] font-bold">
+                  Ẩn trên web
+                </Badge>
+              )}
               {selected.soldOut && (
                 <Badge variant="soldOut" className="border-[#c9a3b2] bg-white px-1.5 py-0 text-[10px] font-bold text-[#111111]">
                   Sold out
@@ -250,6 +263,7 @@ function VariantGroupCard<T extends PickableProduct>({
                 )}
               >
                 <span>{label}</span>
+                {v.isActive === false && <span className="ml-1 text-[10px] font-medium text-muted-foreground">· Ẩn trên web</span>}
                 {v.soldOut && <span className="ml-1 text-[10px] font-medium text-muted-foreground">· Sold out</span>}
                 {vQty > 0 && (
                   <span className="ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-primary-foreground tabular-nums">

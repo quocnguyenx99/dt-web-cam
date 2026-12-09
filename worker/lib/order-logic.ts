@@ -71,20 +71,21 @@ export async function enforcePostInsertPurchaseLimit(args: {
   }
 }
 
-/** Kiểm tra danh sách món khách đặt công khai: phải đang bán và chưa sold out. */
+/** Kiểm tra danh sách món đặt hàng: mặc định từ chối món ẩn trên web hoặc sold out (trừ khi allowInactive = true cho admin). */
 export function validatePublicOrderProducts(
   lines: Pick<OrderLineInput, "productId">[],
   products: Map<number, PublicProductRef>,
+  options: { allowInactive?: boolean } = {},
 ): void {
   const soldOutNames: string[] = [];
   const seenSoldOut = new Set<number>();
 
   for (const line of lines) {
     const product = products.get(line.productId);
-    if (!product || !product.isActive) {
+    if (!product || (!options.allowInactive && !product.isActive)) {
       throw new BusinessError("Có món vừa hết hoặc ngừng bán, vui lòng tải lại trang và chọn lại", 409);
     }
-    if (product.soldOut && !seenSoldOut.has(product.id)) {
+    if (!options.allowInactive && product.soldOut && !seenSoldOut.has(product.id)) {
       seenSoldOut.add(product.id);
       soldOutNames.push(productDisplayName(product));
     }

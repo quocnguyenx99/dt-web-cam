@@ -14,11 +14,11 @@ export function ProductPicker({
   onSetQty: (p: Product, nextQty: number) => void;
 }) {
   const { data, isPending } = useProducts(campaignId);
-  const active = useMemo(() => (data ?? []).filter((p) => p.isActive), [data]);
+  const allProducts = useMemo(() => data ?? [], [data]);
 
   return (
     <VariantProductPicker
-      products={active}
+      products={allProducts}
       isPending={isPending}
       quantities={quantities}
       onChangeQty={onSetQty}

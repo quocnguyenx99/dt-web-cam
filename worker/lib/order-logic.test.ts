@@ -94,9 +94,11 @@ describe("validatePublicOrderProducts", () => {
     expect(() => validatePublicOrderProducts([{ productId: 1 }], publicProducts)).not.toThrow();
   });
 
-  it("từ chối món ngừng bán hoặc không tồn tại", () => {
+  it("từ chối món ẩn trên web hoặc không tồn tại theo mặc định, cho phép món ẩn khi allowInactive: true", () => {
     expect(() => validatePublicOrderProducts([{ productId: 3 }], publicProducts)).toThrow(BusinessError);
     expect(() => validatePublicOrderProducts([{ productId: 999 }], publicProducts)).toThrow(BusinessError);
+    expect(() => validatePublicOrderProducts([{ productId: 3 }], publicProducts, { allowInactive: true })).not.toThrow();
+    expect(() => validatePublicOrderProducts([{ productId: 999 }], publicProducts, { allowInactive: true })).toThrow(BusinessError);
   });
 
   it("từ chối món đã sold out với thông báo tiếng Việt rõ ràng", () => {

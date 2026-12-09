@@ -76,7 +76,7 @@ export default function ProductsPage() {
                     <p className="mt-auto text-xs font-extrabold text-primary tabular-nums">{formatVnd(p.price)}</p>
                     <div className="flex flex-wrap gap-1">
                       {p.kind !== "merch" && <Badge variant="place">{PRODUCT_KIND_LABEL[p.kind]}</Badge>}
-                      {!p.isActive && <Badge variant="cancelled">Ngừng bán</Badge>}
+                      {!p.isActive && <Badge variant="cancelled">Ẩn trên web</Badge>}
                       {p.soldOut && <Badge variant="soldOut">Sold out</Badge>}
                     </div>
                   </div>

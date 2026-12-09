@@ -449,3 +449,55 @@ describe("orderRoutes discount behavior (DWC-26)", () => {
     expect(body.order.total).toBe(480_000);
   });
 });
+
+describe("orderRoutes hidden products behavior (DWC-27)", () => {
+  it("POST /api/orders và PUT /api/orders/:id cho phép admin chọn sản phẩm đang ẩn trên web (isActive = false)", async () => {
+    const { app, db } = setupOrdersApp();
+    const { campaign, customer, cheapMerch } = await seedCampaignCustomerProducts(db);
+    const hiddenProduct = await db
+      .insert(products)
+      .values({ campaignId: campaign.id, name: "Món ẩn trên web", kind: "merch", price: 150_000, isActive: false })
+      .returning()
+      .get();
+
+    const createRes = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        campaignId: campaign.id,
+        customerId: customer.id,
+        items: [{ productId: hiddenProduct.id, quantity: 2 }],
+        fulfillment: "sg_pickup",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      id: number;
+      subtotal: number;
+      items: { id: number; productId: number; name: string; quantity: number }[];
+    };
+    expect(created.subtotal).toBe(300_000);
+    expect(created.items).toHaveLength(1);
+    expect(created.items[0]).toMatchObject({ productId: hiddenProduct.id, name: "Món ẩn trên web", quantity: 2 });
+
+    const editRes = await app.request(`/api/orders/${created.id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        customerId: customer.id,
+        items: [
+          { itemId: created.items[0].id, productId: hiddenProduct.id, quantity: 1 },
+          { productId: cheapMerch.id, quantity: 1 },
+        ],
+        fulfillment: "sg_pickup",
+      }),
+    });
+    expect(editRes.status).toBe(200);
+    const edited = (await editRes.json()) as { order: { subtotal: number; items: { productId: number; quantity: number }[] } };
+    expect(edited.order.subtotal).toBe(250_000);
+    expect(edited.order.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))).toEqual([
+      { productId: hiddenProduct.id, quantity: 1 },
+      { productId: cheapMerch.id, quantity: 1 },
+    ]);
+  });
+});

@@ -389,4 +389,42 @@ describe("publicRoutes PII scoping (S2) & concurrent limit check (B2)", () => {
       sqlite.close();
     }
   });
+
+  it("ẩn sản phẩm is_active = 0 khỏi GET /api/public/campaigns/:id/products và từ chối khi khách đặt POST /api/public/orders (409)", async () => {
+    const { sqlite, d1 } = createInMemoryD1();
+    try {
+      sqlite.exec(`
+        INSERT INTO campaigns (id, name, is_open) VALUES (3, 'ATVNCG2026', 1);
+        INSERT INTO products (id, campaign_id, name, kind, price, is_active, sold_out)
+        VALUES
+          (10, 3, 'Móc khoá mở bán', 'merch', 50000, 1, 0),
+          (11, 3, 'Món ẩn trên web', 'merch', 80000, 0, 0);
+      `);
+      const db = dbLib.createDb(d1);
+      const app = makePublicTestApp(db);
+
+      const listRes = await app.request("/api/public/campaigns/3/products", {}, mockEnv as never);
+      expect(listRes.status).toBe(200);
+      const list = (await listRes.json()) as { id: number; name: string }[];
+      expect(list.map((p) => p.id)).toEqual([10]);
+
+      const orderRes = await app.request(
+        "/api/public/orders",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            campaignId: 3,
+            socialName: "@fan_hidden",
+            fulfillment: "sg_pickup",
+            items: [{ productId: 11, quantity: 1 }],
+          }),
+        },
+        mockEnv as never,
+      );
+      expect(orderRes.status).toBe(409);
+    } finally {
+      sqlite.close();
+    }
+  });
 });
